@@ -663,7 +663,7 @@ by mistake is ignored rather than used as a model name, and Key info says so.
 
 ## Meshtastic features
 
-- **Two-way Meshtastic text messaging** on the default LongFast channel (US),
+- **Two-way Meshtastic text messaging** on the default LongFast channel (EU_868),
   AES-encrypted and interoperable with regular Meshtastic nodes.
 - **Encrypted direct messages that modern Meshtastic accepts.** Meshtastic 2.5+
   requires public-key crypto for DMs and silently drops the legacy form — this
@@ -727,6 +727,10 @@ by mistake is ignored rather than used as a model name, and Key info says so.
   name** (long and 4-character short), and a **configurable hop limit**.
 - **Mesh client role** — relays/rebroadcasts other nodes' packets to extend the
   mesh's range (flood routing).
+- **EU_868 airtime limit** — a rolling-hour 10% budget covers messages, position
+  beacons, acknowledgements and relays. Queued frames wait until airtime is
+  available; after a restart, a saved recent-transmit marker makes the radio
+  wait one hour before transmitting again.
 - **Messages that fit the air.** The compose screen stops at **200 characters** — what
   the Meshtastic phone apps allow, so it is the longest anyone can send back — with a live
   `N/200` counter, and a message the radio refuses **stays on the screen with the reason**
@@ -752,6 +756,9 @@ untouched.
 ---
 
 ## Woods backplate
+
+The published woods backplate guide below describes a 915 MHz hardware build.
+This EU_868 firmware configuration targets an 868 MHz backplate and antenna.
 
 The stock WiPhone back cover carries a LoRa radio and a small flexible antenna.
 The **woods backplate** is a custom cover that swaps it for what you actually
@@ -1150,7 +1157,7 @@ LongFast). Decoding happens entirely on the device — **no internet needed.**
 
 Made for **WiPhone** hardware:
 - ESP32-WROVER (240 MHz, PSRAM, 16 MB flash)
-- Semtech SX1276 LoRa radio (RFM95W), US 915 MHz / LongFast
+- Semtech SX1276 LoRa radio (RFM95W), EU_868 869.525 MHz / LongFast
 - ST7789 display, CP2104 USB-to-serial
 
 Optional add-on: the **[woods backplate](#woods-backplate)** — a custom back

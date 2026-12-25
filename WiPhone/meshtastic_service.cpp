@@ -19,6 +19,7 @@ extern uint32_t heapDelta(const char* what, uint32_t before);  // WiPhone.ino - 
 #include "neighbor_info.h"  // NeighborInfo (portnum 71) encoding
 #include "mesh_wire.h"      // Data protobuf + PacketHeader (host-tested against upstream)
 #include "mesh_airtime.h"   // how much text one frame holds (host-tested against meshBuildData)
+#include "mesh_duty_cycle.h" // EU_868 rolling-hour airtime budget (all TX kinds share txPump)
 
 /* Replay sizing. The ring and the reply slab live in PSRAM: 64×~184 B + 24×256 B
  * ≈ 18 KB of the 3.6 MB pool — deliberately NOTHING from internal heap, which
@@ -65,6 +66,88 @@ static_assert(MESH_TEXT_CLIENT_CAP < MESH_TEXT_LEN, "compose cap must leave room
  * header need not know the PHY. Storage is PSRAM, allocated in setup() BEFORE the radio comes
  * up (boot announces NodeInfo straight away); see mesh_txq.h for the rules. */
 static MeshTxQueue s_txq = { NULL, 0, 0, 0, 0 };
+static MeshDutyCycle s_dutyCycle;
+/* A persisted marker makes a restart fail closed for one hour after any recent
+ * transmission. The airtime ledger itself stays in RAM; the marker is written
+ * only at the start of an active hour and cleared after an hour without TX, so
+ * it does not turn every packet into a flash write. */
+static bool s_dutyMarkerLoaded = false;
+static bool s_dutyMarkerActive = false;
+static bool s_dutyBootHold = false;
+static bool s_dutyHasTx = false;
+static uint32_t s_dutyMarkerMs = 0;
+static uint32_t s_dutyLastTxMs = 0;
+
+static bool loadDutyMarker() {
+  if (s_dutyMarkerLoaded) {
+    return true;
+  }
+  Preferences p;
+  if (!p.begin("wpmesh", false)) {
+    return false;
+  }
+  s_dutyMarkerActive = p.getBool("dutyactive", false);
+  p.end();
+  s_dutyMarkerLoaded = true;
+  s_dutyBootHold = s_dutyMarkerActive;
+  s_dutyMarkerMs = millis();
+  s_dutyHasTx = false;
+  return true;
+}
+
+static bool saveDutyMarker(bool active) {
+  Preferences p;
+  if (!p.begin("wpmesh", false)) {
+    return false;
+  }
+  const size_t written = p.putBool("dutyactive", active);
+  p.end();
+  return written == 1;
+}
+
+/* Called on every pump pass. On a recovered boot marker, no frame may start
+ * until a full hour of uptime has elapsed. During a normal boot, the marker is
+ * cleared after a full hour without a started frame. */
+static bool dutyMarkerAllowsTx(uint32_t nowMs) {
+  if (!loadDutyMarker()) {
+    return false;                       // storage unavailable: keep the radio quiet
+  }
+  if (s_dutyBootHold) {
+    if ((uint32_t)(nowMs - s_dutyMarkerMs) < MESH_DUTY_WINDOW_MS) {
+      return false;
+    }
+    if (!saveDutyMarker(false)) {
+      return false;
+    }
+    s_dutyBootHold = false;
+    s_dutyMarkerActive = false;
+    s_dutyHasTx = false;
+  }
+  if (s_dutyMarkerActive) {
+    const uint32_t quietSince = s_dutyHasTx ? s_dutyLastTxMs : s_dutyMarkerMs;
+    if ((uint32_t)(nowMs - quietSince) >= MESH_DUTY_WINDOW_MS) {
+      if (!saveDutyMarker(false)) {
+        return false;
+      }
+      s_dutyMarkerActive = false;
+      s_dutyHasTx = false;
+    }
+  }
+  return true;
+}
+
+static bool dutyMarkerBeforeFirstTx(uint32_t nowMs) {
+  if (s_dutyMarkerActive) {
+    return true;
+  }
+  if (!saveDutyMarker(true)) {
+    return false;
+  }
+  s_dutyMarkerActive = true;
+  s_dutyMarkerMs = nowMs;
+  s_dutyHasTx = false;
+  return true;
+}
 static MeshTxStats s_txStats;
 /* The frame on the air: popped from the queue (or taken from its relay slot) when it started,
  * so this is the only record of what it was when TxDone — or the lack of it — comes back. */
@@ -309,7 +392,7 @@ MeshtasticService meshService;
 MeshtasticService::MeshtasticService()
   : msgCount(0), nodeCount(0),
     radioState(MESH_RADIO_UNINITIALIZED),
-    region("US"), channelName("LongFast"), modemPreset("LongFast"),
+    region("EU_868"), channelName("LongFast"), modemPreset("LongFast"),
     myNodeNum(0), recentPktPos(0), dbDirty(false), dbSource("none"), lastSaveMs(0), initialized(false),
     nodes(NULL), nodeOrder(NULL), orderDirty(true), orderCount(0), favCount(0), favDirty(false),
     uiIdle(true), cardIn(false), saveBuf(NULL), saveLen(0), saveOff(0), saveActive(false) {
@@ -1733,18 +1816,30 @@ void MeshtasticService::txPump() {
   if (radioState != MESH_RADIO_READY) {
     return;
   }
+  const uint32_t now = millis();
+  if (!dutyMarkerAllowsTx(now)) {
+    return;
+  }
   const MeshTxPick pick = meshTxPick(meshPhy.txBusy(), meshTxqCount(&s_txq), rebroadcast,
-                                     MESH_RELAY_SLOTS, millis());
+                                     MESH_RELAY_SLOTS, now);
   if (pick.what == MESH_PICK_QUEUE) {
     const MeshTxFrame* f = meshTxqFront(&s_txq);
     /* startSend() can refuse for one pass (a received packet not yet read): the frame stays at
      * the front and goes next pass. Popped only once it is really on the air. */
-    if (f && meshPhy.startSend(f->data, f->len)) {
-      s_txInFlight.active = true;
-      s_txInFlight.kind = f->kind;
-      s_txInFlight.len = f->len;
-      s_txInFlight.packetId = f->packetId;
-      meshTxqPop(&s_txq);
+    if (f) {
+      const uint32_t airtimeMs = meshLoraAirtimeMs(f->len);
+      if (meshDutyCycleCanStart(&s_dutyCycle, now, airtimeMs) &&
+          dutyMarkerBeforeFirstTx(now) && meshPhy.startSend(f->data, f->len)) {
+        const uint32_t startedMs = millis();
+        meshDutyCycleRecord(&s_dutyCycle, startedMs, airtimeMs);
+        s_dutyHasTx = true;
+        s_dutyLastTxMs = startedMs;
+        s_txInFlight.active = true;
+        s_txInFlight.kind = f->kind;
+        s_txInFlight.len = f->len;
+        s_txInFlight.packetId = f->packetId;
+        meshTxqPop(&s_txq);
+      }
     }
   } else if (pick.what == MESH_PICK_RELAY) {
     MeshRelaySlot& r = rebroadcast[pick.relay];
@@ -1752,7 +1847,13 @@ void MeshtasticService::txPump() {
      * logs, and it is a candidate for the residual drift. Silent unless it moved `largest` by
      * 256 bytes or more — a quiet TX costs nothing to instrument. */
     const uint32_t before = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
-    if (meshPhy.startSend(r.data, r.len)) {
+    const uint32_t airtimeMs = meshLoraAirtimeMs(r.len);
+    if (meshDutyCycleCanStart(&s_dutyCycle, now, airtimeMs) &&
+        dutyMarkerBeforeFirstTx(now) && meshPhy.startSend(r.data, r.len)) {
+      const uint32_t startedMs = millis();
+      meshDutyCycleRecord(&s_dutyCycle, startedMs, airtimeMs);
+      s_dutyHasTx = true;
+      s_dutyLastTxMs = startedMs;
       s_txInFlight.active = true;
       s_txInFlight.kind = MESH_TXK_RELAY;
       s_txInFlight.len = r.len;
@@ -1976,6 +2077,14 @@ void MeshtasticService::setup() {
     meshTxqInit(&s_txq, txStore, txStore ? txCap : 0);
     memset(&s_txStats, 0, sizeof(s_txStats));
     memset(&s_txInFlight, 0, sizeof(s_txInFlight));
+    meshDutyCycleInit(&s_dutyCycle, millis());
+    s_dutyMarkerLoaded = false;
+    s_dutyMarkerActive = false;
+    s_dutyBootHold = false;
+    s_dutyHasTx = false;
+    s_dutyMarkerMs = 0;
+    s_dutyLastTxMs = 0;
+    (void)loadDutyMarker();
   }
 #endif
 

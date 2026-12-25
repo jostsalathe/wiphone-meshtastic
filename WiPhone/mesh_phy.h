@@ -4,7 +4,7 @@
  * A minimal, register-level driver for the RFM95W (Semtech SX1276) that
  * configures the radio to match Meshtastic's on-air PHY: LoRa mode, the
  * LongFast modem preset (BW 250 kHz, SF 11, CR 4/5), sync word 0x2b, and the
- * US channel frequency, then runs RX-continuous. IRQs are polled (no ISR) so
+ * EU_868 channel frequency, then runs RX-continuous. IRQs are polled (no ISR) so
  * the WiPhone superloop stays non-blocking.
  *
  * Step 1 only exposes raw packet RX/TX. Meshtastic PacketHeader parsing,
@@ -24,12 +24,11 @@
 // Meshtastic LoRa payload cap (protobuf-encoded MeshPacket over the air).
 #define MESH_PHY_MAX_PAYLOAD  256
 
-// LongFast US default primary-channel frequency, in Hz.
-// Derived from Meshtastic's US region (freqStart 902.0 MHz, BW 250 kHz):
-//   freq = 902.0 + BW/2 + channel_num * BW  → 906.875 MHz for the LongFast slot.
+// Meshtastic EU_868 LongFast primary-channel frequency, in Hz. EU_868 has a
+// 250 kHz channel from 869.4 to 869.65 MHz, so its center is 869.525 MHz.
 // Overridable so we can retune against a real node during bring-up.
 #ifndef MESH_PHY_FREQ_HZ
-#define MESH_PHY_FREQ_HZ  906875000UL
+#define MESH_PHY_FREQ_HZ  869525000UL
 #endif
 
 // Meshtastic LoRa sync word (distinguishes the mesh from generic LoRa).

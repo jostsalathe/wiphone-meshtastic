@@ -152,7 +152,7 @@ extern SX1509 gpioExtender;
 #define HSPI_SCLK   14
 #define HSPI_SS     27
 
-#define RF95_FREQ 915.0
+#define RF95_FREQ 869.525
 //#endif
 
 /* ===========Daughter Board Serial========= */
