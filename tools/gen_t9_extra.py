@@ -23,7 +23,7 @@ by descending relevance. The phone does not sort it — it binary-searches it ex
 searches the built-in table, so the order in this file IS the candidate order. A hand-edited
 file that is out of order will simply fail to find some words; it cannot crash the phone.
 
-The words always rank BELOW the built-in English ones, because the engine searches the main
+The words always rank BELOW the built-in ones, because the engine searches the main
 table first and appends this run after it. That is the behaviour you want from jargon: there
 when you need it, never in the way.
 
@@ -36,7 +36,7 @@ USAGE
 -----
     python3 tools/gen_t9_extra.py \\
         --titles tools/t9-corpus/sarna-titles.txt \\
-        --exclude-freq tools/t9-corpus/en_50k.txt \\
+        --exclude-freq tools/t9-corpus/de_top25k.txt --language de \\
         --min-titles 2 --out /Volumes/WIPHONE/t9/extra.txt      # the /t9 dir must exist
 """
 import argparse
@@ -55,7 +55,7 @@ _spec.loader.exec_module(_g)
 # digits are stripped out of "1st Battalion" and "Battle of Tukayyid II".
 _ROMAN = re.compile(r"^(?=[ivxlcdm]+$)m*(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$")
 _ORDINALS = {"th", "st", "nd", "rd"}
-_VOWELS = set("aeiouy")
+_VOWELS = set("aeiouyäöüé")
 
 
 def usable(w):
@@ -69,16 +69,16 @@ def usable(w):
     return True
 
 
-def builtin_words(freq_path, limit, short_len, short_max_rank, max_len):
+def builtin_words(freq_path, limit, short_len, short_max_rank, max_len, language):
     """Rebuild the shipped dictionary's word SET, so this tool drops what is already there.
 
     Deliberately re-derived with gen_t9_dict's own loader and the same filters rather than
     parsed out of the generated header: one definition of what the built-in list contains.
     """
-    ranked = _g.load_freq(freq_path)
+    ranked = _g.load_freq(freq_path, language)
     out = set()
     for pos, w in enumerate(ranked):
-        if len(w) > max_len:
+        if len(_g.digit_key(w)) > max_len or len(w.encode("utf-8")) > 22:
             continue
         if short_max_rank and len(w) <= short_len and pos >= short_max_rank:
             continue
@@ -92,6 +92,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--titles", required=True, help="page titles or a plain word list, one per line")
     ap.add_argument("--exclude-freq", help="the frequency list the built-in dictionary was built from")
+    ap.add_argument("--language", choices=("en", "de"), default="de",
+                    help="language of the built-in dictionary and added words")
     ap.add_argument("--limit", type=int, default=25000, help="must match the built-in build")
     # MUST MATCH gen_t9_dict.py's default, or the "already built in" set this subtracts
     # is not the set the phone actually carries and words get duplicated or lost.
@@ -112,7 +114,7 @@ def main():
     have = set()
     if args.exclude_freq:
         have = builtin_words(args.exclude_freq, args.limit, args.short_len,
-                             args.short_max_rank, args.max_len)
+                             args.short_max_rank, args.max_len, args.language)
 
     counts = collections.Counter()
     lines = 0
@@ -121,8 +123,8 @@ def main():
             lines += 1
             # A trailing "(disambiguation)" is wiki plumbing, not vocabulary.
             line = re.sub(r"\(.*?\)", " ", line)
-            for raw in re.split(r"[^A-Za-z']+", line):
-                w = _g.normalise(raw)
+            for raw in re.split(r"[^A-Za-z0-9ÄÖÜäöüÉéß']+", line):
+                w = _g.normalise(raw, args.language)
                 if w and len(w) <= args.max_len and w not in have and usable(w):
                     counts[w] += 1
 

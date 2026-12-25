@@ -14,7 +14,7 @@ WHY THERE ARE NO FREQUENCIES IN THE OUTPUT
 Rank is the STORAGE ORDER, not a stored field. Words are sorted by (digit key, then descending
 frequency), so "most likely candidate first" and "press DOWN for the next one" both fall out of
 an index into a contiguous run. That costs zero bytes — and it also means the shipped artefact
-is nothing but an ordered list of ordinary English words: no counts, no n-grams, no contiguous
+is nothing but an ordered list of ordinary words: no counts, no n-grams, no contiguous
 source text. That matters for provenance as much as for size.
 
 WHY SORTED BY DIGIT KEY
@@ -65,6 +65,9 @@ USAGE
         --freq-url  "https://github.com/hermitdave/FrequencyWords" \\
         --freq-licence "MIT"
 
+For German, add `--language de`; the generator keeps umlauts and ß in output and folds them
+to their base keypad letters for sorting and lookup.
+
 --freq  "word count" or "word" per line, most frequent first (count optional; file order is
         the tiebreak and the fallback ranking).
 --allow optional INFLECTED spelling whitelist; one word per line. See the warning above.
@@ -85,11 +88,12 @@ for _digit, _letters in (
     for _ch in _letters:
         _KEYPAD[_ch] = _digit
 
-# Letters, and the apostrophe forms people actually type. U+2019 is normalised to ASCII "'"
-# because nothing in this firmware renders a non-ASCII glyph — see the meshStarName note in
-# app_meshtastic.cpp; a smart quote would come out as a hollow box.
-_WORD_RE = re.compile(r"^[a-z]+(?:'[a-z]+)*$")
+# The built-in table supports German umlauts, ß and é. The keypad folds them onto their nearest
+# base letter (ä=a, ö=o, ü=u, é=e, ß=ss), while the emitted word keeps its proper spelling.
+# U+2019 is normalised to ASCII apostrophe because it is not a keypad letter.
+_WORD_RE = re.compile(r"^[a-zäöüßé0-9]+(?:'[a-zäöüßé0-9]+)*$")
 _RUN3_RE = re.compile(r"(.)\1\1")
+_RUN4_RE = re.compile(r"(.)\1\1\1")
 
 # ── CONTRACTIONS ──────────────────────────────────────────────────────────────────────────
 # Subtitle corpora are tokenised on the apostrophe, so "didn't" arrives as "didn" + "'t".
@@ -151,6 +155,45 @@ _MODERN = [
     "emoji", "smartphone", "hotspot", "charging", "unlock", "reboot", "offline",
 ]
 
+# The German word-frequency list is subtitle based too, so it under-ranks words used around
+# embedded development and the Chaos Communication Congress. Promote a compact set of useful
+# spellings instead of filling the table with project-specific names or random acronyms.
+_GERMAN_MODERN_RANK = 650
+_GERMAN_MODERN = [
+    # Phone and network basics
+    "wlan", "wifi", "bluetooth", "usb", "internet", "online", "offline", "hotspot",
+    "netzwerk", "netz", "server", "browser", "chat", "nachricht", "akku", "laden",
+    "empfang", "signal", "navigation", "ladegerät", "smartphone", "tastatur", "backup",
+    # Embedded software and hardware
+    "firmware", "hardware", "software", "mikrocontroller", "controller", "bootloader",
+    "debugger", "compiler", "programmierung", "programmieren", "programmierer", "sensor",
+    "platine", "schaltplan", "löten", "lötstation", "lötkolben", "oszilloskop", "widerstand",
+    "spannung", "stromversorgung", "antenne", "funk", "gpio", "uart", "spi", "lora",
+    "meshtastic", "repeater", "gateway", "knoten", "mesh", "paket", "speicher", "puffer",
+    "pointer", "zeiger", "variable", "funktion", "schleife", "terminal", "konsole", "shell",
+    "linux", "kernel", "display", "bildschirm", "fehlerbehebung", "absturz", "flashen",
+    "build", "commit", "branch", "github", "patch", "release", "update", "programm",
+    "embedded", "entwickler", "entwicklerin", "entwicklungsboard", "entwicklungsumgebung",
+    "esp32", "esp8266", "stm32", "i2c", "i2s", "arduino", "raspberry", "micropython",
+    "circuitpython", "platformio", "zephyr", "freertos",
+    "salathé", "c3fl",
+    # Congress and on-site vocabulary
+    "chaos", "congress", "kongress", "hacker", "hackerin", "hackspace", "hackcenter",
+    "assembly", "assemblies", "chaosknoten", "chaosradio", "engel", "engelssystem", "infodesk",
+    "cbase", "badge", "badgehacken", "camping", "fahrplan", "vortrag", "workshop", "meetup",
+    "saal", "halle", "wegbeschreibung", "mate", "clubmate", "matekasse", "schlafplatz",
+    "schlafsack", "dusche", "essen", "vegan", "lötplatz", "bastelraum", "infostand",
+]
+
+# German equivalents of the English source list's explicit slur exclusions. Ordinary profanity
+# remains, because it is common text; these are terms that should never be offered as a prompt.
+_GERMAN_BLOCK = {
+    "kanake", "kanaken", "neger", "negerin", "negerinnen", "zigeuner", "zigeunerin",
+    "zigeunerinnen", "schwuchtel", "schwuchteln", "judensau", "judenschwein", "tunte",
+    "tunten", "transe", "transen",
+}
+_GERMAN_CASED = ["Jost", "Salathé", "C3FL"]
+
 # The 's / 're / 've / 'll / 'd forms, which tokenisation splits off entirely so they cannot
 # be recovered from the corpus at all. Curated rather than derived: this is the closed set of
 # things people actually type, and every one of them was on the old phones.
@@ -171,27 +214,29 @@ _COMMON_CONTRACTIONS = [
 
 
 def digit_key(word):
-    """The keypad digits for a word. Apostrophes are skipped, not encoded."""
-    return "".join(_KEYPAD[c] for c in word if c != "'")
+    """The keypad digits for a word. Apostrophes are skipped; German accents fold to base letters."""
+    return "".join({"ä": "2", "ö": "6", "ü": "8", "é": "3", "ß": "77"}.get(c, _KEYPAD.get(c, ""))
+                   for c in word.lower() if c != "'")
 
 
-def normalise(raw):
-    """Lowercase, normalise the apostrophe, and reject anything that is not a plain word.
+def normalise(raw, language="en"):
+    """Lowercase, normalise the apostrophe, and reject anything the keypad cannot spell.
 
-    Returns None for entries a keypad cannot produce: digits, hyphens, accents, single
-    letters that are not real words, and the URL/markup debris that subtitle corpora carry.
+    Returns None for digits-only tokens, hyphens, unsupported accents, single letters that are
+    not useful, and URL/markup debris. German umlauts and ß remain in output.
     """
     w = raw.strip().lower().replace("’", "'")
     if not w or not _WORD_RE.match(w):
         return None
-    # No English word has three identical letters in a row. Subtitles are full of stretched
-    # interjections ("aaaah", "ohhh", "hmmmm") and they arrive frequent enough to rank.
-    if _RUN3_RE.search(w):
+    if not any(c in _KEYPAD or c in "äöüéß" for c in w):
+        return None                        # digits-only tokens have no T9 key
+    # German compounds such as "Schifffahrt" legitimately have three repeated letters.
+    # Keep those; still drop the four-letter stretched interjections in subtitle data.
+    if (_RUN3_RE if language == "en" else _RUN4_RE).search(w):
         return None
-    if w in _BLOCK:
+    if w in (_BLOCK if language == "en" else _BLOCK | _GERMAN_BLOCK):
         return None
-    # "a" and "i" are real; no other single letter is worth a dictionary slot, and they
-    # would otherwise outrank real words on any frequency list.
+    # "a" and "i" are useful text spellings; no other single letter is worth a slot.
     if len(w) == 1 and w not in ("a", "i"):
         return None
     return w
@@ -205,7 +250,7 @@ def sha256(path):
     return h.hexdigest()
 
 
-def load_freq(path):
+def load_freq(path, language="en"):
     """Ordered list of words, most frequent first, deduplicated. File order is authoritative.
 
     Accepts "word count" or bare "word". The count is read only to re-sort within the file if
@@ -224,14 +269,14 @@ def load_freq(path):
             parts = line.split()
             if not parts:
                 continue
-            w = normalise(parts[0])
+            w = normalise(parts[0], language)
             if w is None:
                 continue
-            if w in _REPAIR:
+            if language == "en" and w in _REPAIR:
                 emit(_REPAIR[w])          # "didn" was never a word; "didn't" is
                 continue
             emit(w)
-            if w in _ALSO:
+            if language == "en" and w in _ALSO:
                 emit(_ALSO[w])            # keep "can", add "can't" just behind it
 
     # Vocabulary the corpus is too old to RANK, promoted to a fixed middling position.
@@ -240,21 +285,36 @@ def load_freq(path):
     # 32,756 — they are just far below the 25,000 cut, because film dialogue rarely says
     # them. Skipping words already present therefore did nothing at all: the word stayed
     # where it was and was dropped with the rest of the tail. Remove first, then insert.
-    for i, w in enumerate(_MODERN):
+    modern_rank, modern = ((_MODERN_RANK, _MODERN) if language == "en"
+                           else (_GERMAN_MODERN_RANK, _GERMAN_MODERN))
+    for i, raw in enumerate(modern):
+        w = normalise(raw, language)
+        if not w:
+            continue
         if w in seen:
             try:
                 out.remove(w)
             except ValueError:
                 pass
         seen.add(w)
-        out.insert(min(_MODERN_RANK + i, len(out)), w)
+        out.insert(min(modern_rank + i, len(out)), w)
+
+    # Keep these user-relevant names in their real casing. The lowercase words remain present
+    # too, so both a sentence-start spelling and the exact handle/initialism can be selected.
+    if language == "de":
+        for i, exact in enumerate(_GERMAN_CASED):
+            lower = normalise(exact, language)
+            if lower and lower not in seen:
+                seen.add(lower)
+                out.insert(min(_GERMAN_MODERN_RANK + len(modern) + i, len(out)), lower)
+            out.insert(min(i, len(out)), exact)
 
     # Anything tokenisation destroyed outright, at the rank its base form earned so it lands
     # among words of comparable frequency rather than at the bottom of the table.
     # ⚠ y'all and o'clock have no usable base — normalise() rejects single letters other than
     # a/i — so the old base-lookup fallback appended them past position 46,000 and the 25,000
     # cut discarded both. A fixed band needs no base at all.
-    for i, c in enumerate(_COMMON_CONTRACTIONS):
+    for i, c in enumerate(_COMMON_CONTRACTIONS if language == "en" else []):
         if c in seen:
             continue
         out.insert(min(_CONTRACTION_RANK + i, len(out)), c)
@@ -262,11 +322,11 @@ def load_freq(path):
     return out
 
 
-def load_allow(path):
+def load_allow(path, language="en"):
     allow = set()
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
-            w = normalise(line)
+            w = normalise(line, language)
             if w is not None:
                 allow.add(w)
             # A whitelist of base forms should not reject the possessive/contraction of a
@@ -275,17 +335,19 @@ def load_allow(path):
 
 
 def c_string(word):
-    """A C string literal. Only [a-z'] reach here, so the sole escape needed is the quote."""
+    """A C string literal. Accepted words only need apostrophe escaping."""
     return '"%s"' % word.replace("'", "\\'")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--freq", required=True, help="frequency-ordered word list")
+    ap.add_argument("--language", choices=("en", "de"), default="en",
+                    help="dictionary language; German keeps ä/ö/ü/ß and applies German curation")
     ap.add_argument("--allow", help="optional spelling whitelist")
     ap.add_argument("--limit", type=int, default=25000)
     ap.add_argument("--max-len", type=int, default=15,
-                    help="drop words longer than this (they are never typed on a keypad)")
+                    help="drop words with a longer keypad key (they are never typed)")
     ap.add_argument("--short-len", type=int, default=2,
                     help="words this long or shorter must also pass --short-max-rank. TWO, "
                          "not three: see the docstring. Three gutted the three-letter words")
@@ -305,12 +367,12 @@ def main():
     if not args.out and not args.preview:
         ap.error("give --out, or --preview to inspect without writing")
 
-    ranked = load_freq(args.freq)
-    allow = load_allow(args.allow) if args.allow else None
+    ranked = load_freq(args.freq, args.language)
+    allow = load_allow(args.allow, args.language) if args.allow else None
 
     kept, dropped_spelling, dropped_long, dropped_short = [], 0, 0, 0
     for pos, w in enumerate(ranked):
-        if len(w) > args.max_len:
+        if len(digit_key(w)) > args.max_len or len(w.encode("utf-8")) > 22:
             dropped_long += 1
             continue
         # A real two- or three-letter word is common; an initialism is not. See the docstring.
@@ -339,7 +401,7 @@ def main():
     keys = [digit_key(w) for w in table]
     blob_bytes = sum(len(w) + 1 for w in table)
     ptr_bytes = len(table) * 4
-    max_len = max(len(w) for w in table)
+    max_len = max(len(w.encode("utf-8")) for w in table)
     max_key = max(len(k) for k in keys)
 
     # The candidate cap has to be a compile-time constant the engine can never overflow,
@@ -359,7 +421,7 @@ def main():
         print("dropped (spelling)  : %d" % dropped_spelling)
         print("dropped (too long)  : %d" % dropped_long)
         print("dropped (short+rare): %d" % dropped_short)
-        print("longest word        : %d chars" % max_len)
+        print("longest UTF-8 word  : %d bytes" % max_len)
         print("longest digit key   : %d" % max_key)
         print("distinct digit keys : %d" % len(runs))
         print("worst collision     : %d words on one key" % worst_run)
@@ -391,7 +453,7 @@ def main():
     w(" * which is the property the whole feature depends on (see the note on MenuOption in")
     w(" * GUI.h for what happens to this phone when something data-driven is put on that heap).")
     w(" *")
-    w(" * Longest word %d chars, longest key %d digits, worst collision %d words on one key," % (max_len, max_key, worst_run))
+    w(" * Longest UTF-8 word %d bytes, longest key %d digits, worst collision %d words on one key," % (max_len, max_key, worst_run))
     w(" * %d distinct keys of which %d (%.1f%%) are unambiguous." % (len(runs), first_hit, 100.0 * first_hit / len(runs)))
     w(" * Flash cost: %s of strings plus %s of pointers = %s." % (_kb(blob_bytes), _kb(ptr_bytes), _kb(blob_bytes + ptr_bytes)))
     w(" *")
@@ -406,7 +468,7 @@ def main():
     w("")
     w("#include <stdint.h>")
     w("")
-    w("// Longest word in the table, NOT counting the NUL. Buffers that hold a candidate")
+    w("// Longest UTF-8 word in the table, NOT counting the NUL. Buffers that hold a candidate")
     w("// must be at least this + 1.")
     w("#define T9_MAX_WORD_LEN   %d" % max_len)
     w("// Longest digit key, i.e. the most keypresses a single word can take.")

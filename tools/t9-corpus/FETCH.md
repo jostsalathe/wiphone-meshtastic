@@ -4,26 +4,28 @@ Not committed — see `.gitignore`. Refetch it before regenerating `t9_dict.h`:
 
 ```bash
 mkdir -p tools/t9-corpus
-curl -sSL -o tools/t9-corpus/en_50k.txt \
-  https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/en/en_50k.txt
-shasum -a 256 tools/t9-corpus/en_50k.txt
-# expect 5351ff405b1126ef555791dd4d9798a48e3e9a501a9fc481a9da957752cfb458
+curl -sSL -o tools/t9-corpus/de_50k.txt \
+  https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/de/de_50k.txt
+head -n 25000 tools/t9-corpus/de_50k.txt > tools/t9-corpus/de_top25k.txt
+sha256sum tools/t9-corpus/de_top25k.txt
+# expect 217b3b161a655bcfdefcec8e1c6883261168819f5f1ea8390d946479d1aec9fa
 ```
 
 That hash is also recorded in the provenance banner of the generated
 `WiPhone/src/assets/t9_dict.h`, so a rebuild can be proven to have used the same input.
 
 **Source:** [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords),
-word frequencies derived from the OpenSubtitles corpus. **Licence: MIT.**
+German word frequencies derived from the OpenSubtitles 2018 corpus. The repository's
+frequency-list content is **CC BY-SA 4.0**; the generated header records its source and hash.
 
-Only an *ordered list of ordinary English words* is compiled into the firmware — no counts,
-no n-grams, no contiguous source text. Regenerate with:
+Only an *ordered list of German words and selected technical terms* is compiled into the
+firmware — no counts, no n-grams, no contiguous source text. Regenerate with:
 
 ```bash
-python3 tools/gen_t9_dict.py --freq tools/t9-corpus/en_50k.txt --limit 25000 \
+python3 tools/gen_t9_dict.py --freq tools/t9-corpus/de_top25k.txt --language de --limit 20000 \
   --out WiPhone/src/assets/t9_dict.h \
-  --freq-name "OpenSubtitles 2018, English 50k (hermitdave/FrequencyWords, content/2018/en/en_50k.txt)" \
-  --freq-url "https://github.com/hermitdave/FrequencyWords" --freq-licence "MIT"
+  --freq-name "OpenSubtitles 2018, German top 25k (hermitdave/FrequencyWords, content/2018/de/de_50k.txt)" \
+  --freq-url "https://github.com/hermitdave/FrequencyWords" --freq-licence "CC BY-SA 4.0"
 ```
 
 ---
@@ -44,7 +46,7 @@ committed.
 python3 tools/fetch_sarna_titles.py --out tools/t9-corpus/sarna-titles.txt
 python3 tools/gen_t9_extra.py \
   --titles tools/t9-corpus/sarna-titles.txt \
-  --exclude-freq tools/t9-corpus/en_50k.txt \
+  --exclude-freq tools/t9-corpus/de_top25k.txt --language de \
   --min-titles 2 --out /tmp/extra.txt
 ```
 

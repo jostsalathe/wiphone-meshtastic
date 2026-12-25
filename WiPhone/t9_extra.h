@@ -18,7 +18,7 @@ governing permissions and limitations under the License.
  * tools/gen_t9_extra.py, which writes it). Loaded ONCE at boot into PSRAM and handed to the
  * engine as a second table whose matches come after the built-in ones. So jargon — unit
  * names, callsigns, place names, a team roster — is always reachable on the candidate list
- * and never displaces an ordinary English word.
+ * and never displaces an ordinary built-in word.
  *
  * 🛑 PSRAM, AND READ EXACTLY ONCE. The file is ~70 KB and the pointer array another ~35 KB;
  * that is nothing against 3.6 MB of PSRAM and utterly fatal on the ~20 KB internal heap. The

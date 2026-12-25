@@ -52,20 +52,38 @@ bool t9IsWordDigit(char c) {
  *
  * Characters with no digit (the apostrophe) are skipped, so "don't" compares as "dont". */
 static int t9CompareKey(const char* word, const char* digits) {
-  while (*word) {
-    const char d = t9DigitForChar(*word++);
-    if (!d) {
-      continue;                  // apostrophe: not part of the key
+  const unsigned char* p = (const unsigned char*)word;
+  const char* q = digits;
+  while (*p) {
+    char mapped[3] = { 0, 0, 0 };
+    if (p[0] == 0xC3 && p[1]) {  // UTF-8 German umlauts, é and ß
+      switch (p[1]) {
+        case 0x84: case 0xA4: mapped[0] = '2'; break;  // Ä ä -> a
+        case 0x89: case 0xA9: mapped[0] = '3'; break;  // É é -> e
+        case 0x96: case 0xB6: mapped[0] = '6'; break;  // Ö ö -> o
+        case 0x9C: case 0xBC: mapped[0] = '8'; break;  // Ü ü -> u
+        case 0x9F: mapped[0] = '7'; mapped[1] = '7'; break; // ß -> ss
+        default: p++; continue;                          // unsupported UTF-8 byte
+      }
+      p += 2;
+    } else {
+      const char d = t9DigitForChar((char)*p++);
+      if (!d) {
+        continue;                // apostrophe: not part of the key
+      }
+      mapped[0] = d;
     }
-    if (!*digits) {
-      return 1;                  // word's key is longer, so it sorts after
+    for (const char* m = mapped; *m; m++) {
+      if (!*q) {
+        return 1;                // word's key is longer, so it sorts after
+      }
+      if (*m != *q) {
+        return *m < *q ? -1 : 1;
+      }
+      q++;
     }
-    if (d != *digits) {
-      return d < *digits ? -1 : 1;
-    }
-    digits++;
   }
-  return *digits ? -1 : 0;       // word ran out first => shorter => sorts before
+  return *q ? -1 : 0;            // word ran out first => shorter => sorts before
 }
 
 void T9Engine::clear() {

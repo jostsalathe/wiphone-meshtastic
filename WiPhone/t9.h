@@ -41,9 +41,9 @@ governing permissions and limitations under the License.
 #include <stdint.h>
 #include <stddef.h>
 
-/* The keypad digit for a lowercase letter, or 0 for anything else. Apostrophes deliberately
- * return 0 and are SKIPPED when a key is computed, so "don't" is keyed as "dont" — type
- * d-o-n-t and get the apostrophe for free, exactly as the old phones did. */
+/* The keypad digit for an ASCII letter, or 0 for anything else. The table lookup also folds
+ * German ä/ö/ü/é onto a/o/u/e and ß onto ss while decoding UTF-8 words. Apostrophes deliberately
+ * return 0 and are skipped, so a contraction is keyed without its apostrophe. */
 char t9DigitForChar(char c);
 
 /* True if `c` is a digit this engine accepts as part of a word ('2'..'9').
@@ -57,7 +57,7 @@ bool t9IsWordDigit(char c);
  *
  * Sorted the same way as the built-in table: by keypad digit key, then by relevance within
  * a key. Its matches are appended AFTER the built-in ones, which is the whole point — your
- * jargon is reachable without ever pushing an ordinary English word off the top. */
+ * jargon is reachable without ever pushing an ordinary built-in word off the top. */
 struct T9ExtraTable {
   const char* const* words;
   uint16_t           count;

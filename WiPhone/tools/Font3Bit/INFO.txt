@@ -25,5 +25,8 @@ Creating smooth fonts
 5. Convert 7SF font to C array in a header file. (Add PROGMEM.) 
     python to_c.py FONT_NAME.7sf
 
+For the checked-in phone UI fonts, `add_german_glyphs.py` adds the Latin characters used by
+German T9 (`ä`, `ö`, `ü`, `ß`, `é` and their uppercase forms) to the input and preview faces.
+
 (See MAKE_FONTS.sh)
 

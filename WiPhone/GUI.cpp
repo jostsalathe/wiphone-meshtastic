@@ -851,8 +851,20 @@ void ControlState::t9Commit(char trailingKey) {
   /* The capital goes on here, at the last possible moment, rather than being baked into the
    * dictionary or the candidate list — so cycling through candidates with UP/DOWN cannot
    * lose it, and the same word is stored once in flash however it is capitalised. */
-  if (n && t9Caps && t9Emit[0] >= 'a' && t9Emit[0] <= 'z') {
-    t9Emit[0] = (char)toupper(t9Emit[0]);
+  if (n && t9Caps) {
+    if (t9Emit[0] >= 'a' && t9Emit[0] <= 'z') {
+      t9Emit[0] = (char)toupper(t9Emit[0]);
+    } else if (n >= 2 && (unsigned char)t9Emit[0] == 0xC3) {
+      // UTF-8 German umlauts and é have their uppercase codepoint in the second byte. Keep
+      // common words lowercase so sentence-start casing stays a one-shot UI concern.
+      switch ((unsigned char)t9Emit[1]) {
+        case 0xA4: t9Emit[1] = (char)0x84; break; // ä -> Ä
+        case 0xA9: t9Emit[1] = (char)0x89; break; // é -> É
+        case 0xB6: t9Emit[1] = (char)0x96; break; // ö -> Ö
+        case 0xBC: t9Emit[1] = (char)0x9C; break; // ü -> Ü
+        case 0x9F: t9Emit[1] = (char)0x9E; break; // ß -> ẞ
+      }
+    }
   }
   /* Only a word that was actually committed consumes the capital. Clearing unconditionally
    * meant every no-op commit — and there is one on each '#' press — threw away a capital the
@@ -14199,10 +14211,9 @@ void FooterWidget::redraw(LCD &lcd, uint16_t screenOffX, uint16_t screenOffY, ui
      * TextInputWidget or MultilineTextWidget and cannot desynchronise from them. The word
      * is inserted into the field only when it is committed.
      *
-     * "n/m" appears only when there is actually a choice, so the common case (91.9% of
-     * digit keys match exactly one word) shows a bare word and no clutter. ASCII only —
-     * the Akrobat faces are generated bitmaps with no glyph beyond it, and anything else
-     * renders as a hollow box. */
+     * "n/m" appears only when there is actually a choice, so the common case with one
+     * candidate shows a bare word and no clutter. The Akrobat faces
+     * include the German accents used by the built-in T9 dictionary. */
     if (controlState.t9Available() && !controlState.inputCurKey) {
       /* Two things share this slot, and never at the same time: the word being predicted,
        * and — when nothing is pending — which mode '#' has left you in. The mode has to be
@@ -14228,12 +14239,21 @@ void FooterWidget::redraw(LCD &lcd, uint16_t screenOffX, uint16_t screenOffY, ui
         snprintf(strip, sizeof(strip), "%s", word);
       }
       if (controlState.t9.pending() &&
-          (controlState.inputShift || controlState.t9Caps) &&
-          strip[0] >= 'a' && strip[0] <= 'z') {
+          (controlState.inputShift || controlState.t9Caps)) {
         /* Show the capital BEFORE it is committed, so a long press of '#' has visible
          * feedback and the user can see the rule fire. Never the mode tag: "Abc" is a
          * label, not a word. */
-        strip[0] = toupper(strip[0]);
+        if (strip[0] >= 'a' && strip[0] <= 'z') {
+          strip[0] = toupper(strip[0]);
+        } else if ((unsigned char)strip[0] == 0xC3) {
+          switch ((unsigned char)strip[1]) {
+            case 0xA4: strip[1] = (char)0x84; break; // ä -> Ä
+            case 0xA9: strip[1] = (char)0x89; break; // é -> É
+            case 0xB6: strip[1] = (char)0x96; break; // ö -> Ö
+            case 0xBC: strip[1] = (char)0x9C; break; // ü -> Ü
+            case 0x9F: strip[1] = (char)0x9E; break; // ß -> ẞ
+          }
+        }
       }
       lcd.setTextDatum(TL_DATUM);
       const int fh = fonts[AKROBAT_SEMIBOLD_22]->height();

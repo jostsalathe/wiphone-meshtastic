@@ -5514,7 +5514,7 @@ void SmoothFont::loadFont(String fontName)
     if (gdY[gNum] > maxAscent)
     {
       // Avoid UTF coding values and characters that tend to give duff values
-      if (((gUnicode[gNum] > 0x20) && (gUnicode[gNum] < 0xA0) && (gUnicode[gNum] != 0x7F)) || (gUnicode[gNum] > 0xFF))
+      if (gUnicode[gNum] > 0x20 && gUnicode[gNum] != 0x7F)
       {
         maxAscent   = gdY[gNum];
 #ifdef SHOW_ASCENT_DESCENT
@@ -5527,7 +5527,7 @@ void SmoothFont::loadFont(String fontName)
     if (((int16_t)gHeight[gNum] - (int16_t)gdY[gNum]) > maxDescent)
     {
       // Avoid UTF coding values and characters that tend to give duff values
-      if (((gUnicode[gNum] > 0x20) && (gUnicode[gNum] < 0xA0) && (gUnicode[gNum] != 0x7F)) || (gUnicode[gNum] > 0xFF))
+      if (gUnicode[gNum] > 0x20 && gUnicode[gNum] != 0x7F)
       {
         maxDescent   = gHeight[gNum] - gdY[gNum];
 #ifdef SHOW_ASCENT_DESCENT
@@ -5609,13 +5609,13 @@ void SmoothFont::loadFont(const unsigned char* data)
 
         // Ensure real maxDescent / maxAscent
     if (gdY[gNum] > maxAscent) {
-      if (((gUnicode[gNum] > 0x20) && (gUnicode[gNum] < 0xA0) && (gUnicode[gNum] != 0x7F)) || (gUnicode[gNum] > 0xFF)) {
+      if (gUnicode[gNum] > 0x20 && gUnicode[gNum] != 0x7F) {
         maxAscent   = gdY[gNum];
         //Serial.print("Unicode = 0x"); Serial.print(gUnicode[gNum], HEX); Serial.print(", maxAscent = "); Serial.println(maxAscent);
       }
     }
     if (gHeight[gNum] - gdY[gNum] > maxDescent) {
-      if (((gUnicode[gNum] > 0x20) && (gUnicode[gNum] < 0xA0) && (gUnicode[gNum] != 0x7F)) || (gUnicode[gNum] > 0xFF)) {
+      if (gUnicode[gNum] > 0x20 && gUnicode[gNum] != 0x7F) {
         maxDescent   = gHeight[gNum] - gdY[gNum];
         //Serial.print("Unicode = 0x"); Serial.print(gUnicode[gNum], HEX); Serial.print(", maxDescent = "); Serial.println(maxDescent);
       }
