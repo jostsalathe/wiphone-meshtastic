@@ -176,7 +176,7 @@ _GERMAN_MODERN = [
     "embedded", "entwickler", "entwicklerin", "entwicklungsboard", "entwicklungsumgebung",
     "esp32", "esp8266", "stm32", "i2c", "i2s", "arduino", "raspberry", "micropython",
     "circuitpython", "platformio", "zephyr", "freertos",
-    "salathé", "c3fl",
+    "netzteil", "debuggen", "messgerät",
     # Congress and on-site vocabulary
     "chaos", "congress", "kongress", "hacker", "hackerin", "hackspace", "hackcenter",
     "assembly", "assemblies", "chaosknoten", "chaosradio", "engel", "engelssystem", "infodesk",
@@ -299,15 +299,16 @@ def load_freq(path, language="en"):
         seen.add(w)
         out.insert(min(modern_rank + i, len(out)), w)
 
-    # Keep these user-relevant names in their real casing. The lowercase words remain present
-    # too, so both a sentence-start spelling and the exact handle/initialism can be selected.
+    # Keep these user-relevant names only in their real casing. Remove normalized corpus forms
+    # so a rebuild cannot reintroduce lowercase duplicates beside the exact spellings.
     if language == "de":
         for i, exact in enumerate(_GERMAN_CASED):
             lower = normalise(exact, language)
-            if lower and lower not in seen:
-                seen.add(lower)
-                out.insert(min(_GERMAN_MODERN_RANK + len(modern) + i, len(out)), lower)
-            out.insert(min(i, len(out)), exact)
+            if lower:
+                out[:] = [word for word in out if word != lower]
+                seen.discard(lower)
+            if exact not in out:
+                out.insert(min(i, len(out)), exact)
 
     # Anything tokenisation destroyed outright, at the rank its base form earned so it lands
     # among words of comparable frequency rather than at the bottom of the table.
