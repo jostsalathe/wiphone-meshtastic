@@ -14,6 +14,7 @@ governing permissions and limitations under the License.
 
 #include "ota.h"
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include "Networks.h"
 #include "esp_log.h"
 #include <Update.h>

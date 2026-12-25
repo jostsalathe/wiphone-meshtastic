@@ -19,7 +19,7 @@
 #if defined(ARDUINO)
   #include <Arduino.h>
   #include <esp_heap_caps.h>
-  #include "rom/miniz.h"
+  #include <miniz.h>
   static void* pngAlloc(size_t n) {
     return heap_caps_malloc(n, MALLOC_CAP_SPIRAM);   // PSRAM or nothing: never raid the internal heap
   }

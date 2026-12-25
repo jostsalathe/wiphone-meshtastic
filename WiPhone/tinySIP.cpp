@@ -3300,7 +3300,7 @@ char* TinySIP::parseContactParam(char* p, char** dispName, char** addrSpec, char
     //log_d("paraseContactParam: params");
     p = *contactParams;
     //log_d("p = %s", p);
-    while (p!=NULL && p!='\0') {
+    while (p!=NULL && *p!='\0') {
       char* pp = nextParameter(p, TINY_SIP_SEMI, ",");      // terminate at NUL or COMMA  (Contact grammar at page 228, RFC 3261, Route grammaer at page 231)
       if (pp==p) {
         break;  // cannot parse -> means the end reached or incorrect value

@@ -15,6 +15,17 @@ governing permissions and limitations under the License.
 #ifndef __CONFIG_H
 #define __CONFIG_H
 
+/* Arduino-ESP32 3.x removed these legacy Wire error names. Keep the driver's
+ * historical result codes stable while the framework's I2C API is migrated. */
+#ifndef I2C_ERROR_OK
+#define I2C_ERROR_OK      0
+#define I2C_ERROR_DEV     1
+#define I2C_ERROR_ACK     2
+#define I2C_ERROR_TIMEOUT 3
+#define I2C_ERROR_BUS     4
+#define I2C_ERROR_BUSY    5
+#endif
+
 #define WIPHONE_PRODUCTION          // configure code for production, not development and testing
 
 //#define TEST_DB_PINS                // this requires USER_SERIAL to be not defined, or not used.

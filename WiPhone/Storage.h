@@ -225,7 +225,7 @@ public:
     }
     ~MessagesIterator() {}
 
-    iterator  operator++(int32_t) { /* postfix */
+    iterator  operator++(int) { /* postfix */
       int32_t p = pos_ + delta_;
       cnt_--;
       return MessagesIterator(arr_, offset_, p, cnt_);

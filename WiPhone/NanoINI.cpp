@@ -144,6 +144,10 @@ const char* KeyValue::operator=(int32_t val) {
   return this->operator=(buff);
 }
 
+const char* KeyValue::operator=(int val) {
+  return this->operator=((int32_t)val);
+}
+
 const char* KeyValue::operator=(float val) {
   char buff[20];
   sprintf(buff, "%g", val);

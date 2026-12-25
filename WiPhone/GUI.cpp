@@ -3906,7 +3906,7 @@ appEventResult UdpSenderApp::processEvent(EventType event) {
 
       if ((uint32_t)ipAddr != 0) {
         udp->beginPacket(ipAddr, port);
-        udp->write((const byte*) text, strlen(text));
+        udp->write((const uint8_t*) text, strlen(text));
         udp->endPacket();
 
         log_d("UDP sent: %s", text);
@@ -4551,7 +4551,7 @@ appEventResult ParcelApp::processEvent(EventType event) {
 
       udp->begin(UDP_CLIENT_PORT);
       udp->beginPacket(ipAddr, port);
-      udp->write((const byte*) text, strlen(text));
+        udp->write((const uint8_t*) text, strlen(text));
       udp->endPacket();
 
       log_d("UDP sent: %s", text);

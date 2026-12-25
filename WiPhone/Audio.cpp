@@ -1355,8 +1355,8 @@ void Audio::loop() {
           } else if (this->bps==8) {
             // ...should never happen (8-bit not fully implemented yet)
             for (int j = packetSizeWords*2; j > 0;) {
-              uint32_t temp =  *((int8_t*)this->micRaw + --j); // temp is necessary due to some weirdness in the Arduino abs() implementation. See: https://www.arduino.cc/reference/en/language/functions/math/abs/
-              temp = abs(temp);
+              const int16_t sample = *((int8_t*)this->micRaw + --j);
+              const uint32_t temp = sample < 0 ? (uint32_t)-sample : (uint32_t)sample;
               micSum += temp  << 8;
               //micSum += abs( *((int8_t*)this->micRaw + --j) ) << 8;
 

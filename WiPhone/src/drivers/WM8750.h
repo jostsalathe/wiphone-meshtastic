@@ -31,6 +31,7 @@ governing permissions and limitations under the License.
 
 #include "Arduino.h"
 #include <Wire.h>
+#include "config.h"
 
 #define WM8750_I2C_ADDR_CSB_LOW    B0011010     // use this address if CSB pin is Low
 #define WM8750_I2C_ADDR_CSB_HIGH   B0011011     // use this address if CSB pin is High

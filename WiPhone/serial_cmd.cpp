@@ -46,7 +46,7 @@ extern uint32_t uiKeyMaskFor(char code);                                    // W
 #include <esp_heap_caps.h>   // multi_heap_info_t, the `heap` command
 #include <esp_phy_init.h>    // esp_phy_erase_cal_data_in_nvs, `wifi calreset`
 #include <esp_wifi.h>        // esp_wifi_restore, `wifi restore`
-#include <esp_wifi_internal.h>   // the blob's own log level, `wifi log on|off`
+#include <esp_private/wifi.h>   // the blob's own log level, `wifi log on|off`
 #include <esp_log.h>
 #include "wifi_diag.h"       // wifiErrName, `wifi scan`
 #include "cpu_clock.h"       // the `cpu` command: MHz, PLL, method, switch counts, the cycle bench

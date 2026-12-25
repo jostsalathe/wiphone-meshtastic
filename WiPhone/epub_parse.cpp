@@ -25,7 +25,7 @@
 
 #if defined(ARDUINO)
   #include <Arduino.h>
-  #include "rom/miniz.h"
+  #include <miniz.h>
   static void* ebAlloc(size_t n) {
     void* p = ps_malloc(n);                 // books belong in PSRAM; internal RAM is precious
     return p ? p : malloc(n);

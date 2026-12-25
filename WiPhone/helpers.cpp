@@ -126,7 +126,7 @@ uint32_t hash_murmur(const char *str) {
 
 void md5Compress(const char* str, size_t len, HASHHEX resp) {
   if (len>HASHHEXLEN) {
-    struct MD5Context Md5Ctx;
+    md5_context_t Md5Ctx;
     HASH hash;
 
     MD5Init(&Md5Ctx);

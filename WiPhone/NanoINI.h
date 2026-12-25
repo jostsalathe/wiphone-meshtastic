@@ -92,6 +92,7 @@ public:
 
   // Modification
   const char* operator=(const char* newValue);
+  const char* operator=(int val);
   const char* operator=(int32_t val);
   const char* operator=(float val);
   const char* operator=(KeyValue& other);

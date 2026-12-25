@@ -19,7 +19,12 @@ governing permissions and limitations under the License.
 #if !defined(_DIGCALC_H_)
 #define _DIGCALC_H_
 
-#include "rom/md5_hash.h"
+#include "esp_rom_md5.h"
+
+/* Keep the RFC 2617 helper names while using the current ESP-ROM MD5 API. */
+#define MD5Init(context) esp_rom_md5_init(context)
+#define MD5Update(context, data, length) esp_rom_md5_update(context, data, length)
+#define MD5Final(digest, context) esp_rom_md5_final(digest, context)
 
 #ifdef __cplusplus
 extern "C" {

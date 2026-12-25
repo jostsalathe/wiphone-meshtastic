@@ -21,6 +21,7 @@ governing permissions and limitations under the License.
 #include "geoloc.h"        // geoSwitcherMode: what the auto-switcher's scan may do (0.9.82)
 #include "geoloc_net.h"    // geolocOnScan: Wi-Fi location's copy of a finished scan
 #include "phone_pos.h"     // phonePosStreamLive: no hop away from a live phone stream
+#include <esp_mac.h>
 
 extern void heapEvent(const char* what);   // WiPhone.ino - the ratchet instrument
 extern void healthLogLine(const char* line);   // WiPhone.ino - the durable log; LOOP TASK ONLY
@@ -63,14 +64,14 @@ uint32_t lastWifiLinkUpMs() {
  * loop, same core). ⚠ NOTHING HERE MAY BLOCK, ALLOCATE, LOG OR TOUCH THE CARD: the s_wd calls are
  * plain stores into static memory, and the loop turns them into log lines (diagTick).
  *
- * Takes the whole system_event_t (the WiFiEventSysCb overload — a plain function pointer, no
+ * Takes the whole arduino_event_t (the WiFiEventSysCb overload — a plain function pointer, no
  * std::function) because the REASON is in event_info, and throwing it away is why the
  * 2026-09-24 drops could not explain themselves. The core's own `Reason: %u` line is log_w and
  * compiled out (only log_e is in this build — sdkconfig CONFIG_ARDUHAL_LOG_DEFAULT_LEVEL 1). */
-void processWiFiEvent(system_event_t* ev) {
+void processWiFiEvent(arduino_event_t* ev) {
   const uint32_t ms = millis();
   switch(ev->event_id) {
-  case SYSTEM_EVENT_STA_GOT_IP:
+  case ARDUINO_EVENT_WIFI_STA_GOT_IP:
     s_msLastLinkUp = millis() | 1u;   // 0 = never
     /* 🛑 TWO WRITE-ONLY SOCKETS USED TO BE OPENED HERE, AND THEY COULD KILL THE PHONE.
      *
@@ -93,44 +94,48 @@ void processWiFiEvent(system_event_t* ev) {
     //When connected set
     log_d("connected! IP address: %s", WiFi.localIP().toString().c_str());
     break;
-  case SYSTEM_EVENT_STA_DISCONNECTED:
+  case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
     /* The reason, and the AP it concerns. By the time this runs the core has ALREADY acted on
      * it (WiFiGeneric.cpp:390-410 runs before the callback list): status set from the reason,
      * and for AUTH_EXPIRE or any reason >= 200 but AUTH_FAIL, `WiFi.disconnect(); WiFi.begin();`
      * — the capless auto-reconnect. wifiCoreRejoinsAfter() mirrors that predicate. */
-    s_wd.onDisconnect(ms, ev->event_info.disconnected.reason, ev->event_info.disconnected.bssid);
+    s_wd.onDisconnect(ms, ev->event_info.wifi_sta_disconnected.reason,
+                      ev->event_info.wifi_sta_disconnected.bssid);
     if (wifiState.isConnected()) {
       s_msLastLinkUp = ms | 1u;         // up until just now: the core's auto-reconnect follows
     }
     wifiState.setConnected(false, true);
     break;
-  case SYSTEM_EVENT_STA_CONNECTED:
-    s_wd.onConnect(ms, ev->event_info.connected.bssid, ev->event_info.connected.channel);
+  case ARDUINO_EVENT_WIFI_STA_CONNECTED:
+    s_wd.onConnect(ms, ev->event_info.wifi_sta_connected.bssid,
+                   ev->event_info.wifi_sta_connected.channel);
     break;
-  case SYSTEM_EVENT_WIFI_READY:
+  case ARDUINO_EVENT_WIFI_READY:
     /* ⚠ Also SYNTHESISED on the CALLER's task by the core's espWiFiStart() (WiFiGeneric.cpp:165-168,
      * event_info uninitialised) — which is why nothing is recorded for it: s_wd has one writer. */
     break;
-  case SYSTEM_EVENT_SCAN_DONE:
+  case ARDUINO_EVENT_WIFI_SCAN_DONE:
     /* status != 0 = the scan FAILED or was aborted — the core ignores it and reports the result
      * as `n = 0`, indistinguishable from "heard nothing". This is the only place it is visible. */
-    s_wd.onScanDone(ms, (uint8_t)(ev->event_info.scan_done.status > 255 ? 255 : ev->event_info.scan_done.status),
-                    ev->event_info.scan_done.number);
+    s_wd.onScanDone(ms, (uint8_t)(ev->event_info.wifi_scan_done.status > 255 ? 255 :
+                                  ev->event_info.wifi_scan_done.status),
+                    ev->event_info.wifi_scan_done.number);
     break;
-  case SYSTEM_EVENT_STA_START:
+  case ARDUINO_EVENT_WIFI_STA_START:
     s_wd.onRadio(ms, true);
     break;
-  case SYSTEM_EVENT_STA_STOP:
+  case ARDUINO_EVENT_WIFI_STA_STOP:
     s_wd.onRadio(ms, false);
     break;
-  case SYSTEM_EVENT_STA_AUTHMODE_CHANGE:
-  case SYSTEM_EVENT_STA_LOST_IP:
-  case SYSTEM_EVENT_STA_WPS_ER_SUCCESS:
-  case SYSTEM_EVENT_STA_WPS_ER_FAILED:
-  case SYSTEM_EVENT_STA_WPS_ER_TIMEOUT:
-  case SYSTEM_EVENT_STA_WPS_ER_PIN:
-  case SYSTEM_EVENT_AP_START:
-  case SYSTEM_EVENT_AP_STOP:
+  case ARDUINO_EVENT_WIFI_STA_AUTHMODE_CHANGE:
+  case ARDUINO_EVENT_WIFI_STA_LOST_IP:
+  case ARDUINO_EVENT_WPS_ER_SUCCESS:
+  case ARDUINO_EVENT_WPS_ER_FAILED:
+  case ARDUINO_EVENT_WPS_ER_TIMEOUT:
+  case ARDUINO_EVENT_WPS_ER_PIN:
+  case ARDUINO_EVENT_WPS_ER_PBC_OVERLAP:
+  case ARDUINO_EVENT_WIFI_AP_START:
+  case ARDUINO_EVENT_WIFI_AP_STOP:
   default:
     break;
   }

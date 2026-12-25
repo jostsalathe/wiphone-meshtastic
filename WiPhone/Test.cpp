@@ -818,7 +818,7 @@ void test_http(void *pvParam) {
             Serial.print("TCP received: ");
             Serial.println(rcvd);
             char* p = strstr((const char*)buff, "\r\n");
-            if (p > 0) {
+            if (p != nullptr) {
               char buff2[1024];
               strncpy(buff2, (const char*)buff, (size_t)(p - (char *)&buff));
               buff2[(size_t)(p - (char *)&buff)] = '\0';

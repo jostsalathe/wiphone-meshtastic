@@ -1346,7 +1346,7 @@ bool gpioExtenderServiceInterrupt() {
    * emulator's two tasks starve the main loop, and the extender read timed out under them.
    * On a failed read the state is kept and the event is dropped; the chip re-raises the
    * line on the next real edge. */
-  byte level = HIGH;
+  uint8_t level = HIGH;
   if (!gpioExtender.readPinChecked(POWER_CHECK & ~EXTENDER_FLAG, &level)) {
     log_e("POWER: extender read failed, button state kept (%d)", (int)powerButtonPressed);
     return false;
@@ -2049,7 +2049,11 @@ void setup() {
    *
    * ⚠ Arduino feeds this watchdog once per loop() RETURN — and loop() here never returns,
    * it wraps its own while(1). So the feed has to live inside that loop; it does. */
-  esp_task_wdt_init(20, false);
+  esp_task_wdt_config_t wdtConfig;
+  wdtConfig.timeout_ms = 20000;
+  wdtConfig.idle_core_mask = 0;
+  wdtConfig.trigger_panic = false;
+  esp_task_wdt_init(&wdtConfig);
   esp_task_wdt_add(NULL);            // NULL = this task = loopTask (setup runs on it)
   log_e("WDT: loop task subscribed, 20 s, print-not-panic (diagnostic build)");
 
@@ -4573,7 +4577,7 @@ void loop() {
        * misread press (see gpioExtenderServiceInterrupt) would otherwise ride the timer
        * straight into powerOff(). If the button is not down NOW, or the chip cannot be
        * heard, nothing happens and the next real press starts over. */
-      byte level = HIGH;
+      uint8_t level = HIGH;
       const bool heard = gpioExtender.readPinChecked(POWER_CHECK & ~EXTENDER_FLAG, &level);
       if (!heard) {
         log_e("POWER: 2.5 s hold - extender read failed, asking again in 500 ms");

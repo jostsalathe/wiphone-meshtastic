@@ -57,7 +57,7 @@ void DigestCalcHA1(
   IN char * pszCNonce,
   OUT HASHHEX SessionKey
 ) {
-  struct MD5Context Md5Ctx;
+  md5_context_t Md5Ctx;
   HASH HA1;
 
   MD5Init(&Md5Ctx);
@@ -91,7 +91,7 @@ void DigestCalcResponse(
   IN HASHHEX HEntity,       /* H(entity body) if qop="auth-int" */
   OUT HASHHEX Response      /* request-digest or response-digest */
 ) {
-  struct MD5Context Md5Ctx;
+  md5_context_t Md5Ctx;
   HASH HA2;
   HASH RespHash;
   HASHHEX HA2Hex;

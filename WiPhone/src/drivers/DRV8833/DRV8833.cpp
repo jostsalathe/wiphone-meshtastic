@@ -25,10 +25,8 @@ governing permissions and limitations under the License.
 
 void DRV8833::attachMotorA(unsigned char pinA1, unsigned char pinA2) {
   if (!this->motorAAttached) {
-    ledcAttachPin(pinA1, LEDC_CHANNEL_A1);
-    ledcAttachPin(pinA2, LEDC_CHANNEL_A2);
-    ledcSetup(LEDC_CHANNEL_A1, LEDC_FREQUENCY, LEDC_RESOLUTION);
-    ledcSetup(LEDC_CHANNEL_A2, LEDC_FREQUENCY, LEDC_RESOLUTION);
+    ledcAttachChannel(pinA1, LEDC_FREQUENCY, LEDC_RESOLUTION, LEDC_CHANNEL_A1);
+    ledcAttachChannel(pinA2, LEDC_FREQUENCY, LEDC_RESOLUTION, LEDC_CHANNEL_A2);
 
     // Initialize
     ledcWrite(pinA1, LEDC_LOW);
@@ -40,10 +38,8 @@ void DRV8833::attachMotorA(unsigned char pinA1, unsigned char pinA2) {
 
 void DRV8833::attachMotorB(unsigned char pinB1, unsigned char pinB2) {
   if (!this->motorBAttached) {
-    ledcAttachPin(pinB1, LEDC_CHANNEL_B1);
-    ledcAttachPin(pinB2, LEDC_CHANNEL_B2);
-    ledcSetup(LEDC_CHANNEL_B1, LEDC_FREQUENCY, LEDC_RESOLUTION);
-    ledcSetup(LEDC_CHANNEL_B2, LEDC_FREQUENCY, LEDC_RESOLUTION);
+    ledcAttachChannel(pinB1, LEDC_FREQUENCY, LEDC_RESOLUTION, LEDC_CHANNEL_B1);
+    ledcAttachChannel(pinB2, LEDC_FREQUENCY, LEDC_RESOLUTION, LEDC_CHANNEL_B2);
 
     // Initialize
     ledcWrite(pinB1, LEDC_LOW);
@@ -55,43 +51,43 @@ void DRV8833::attachMotorB(unsigned char pinB1, unsigned char pinB2) {
 
 void DRV8833::motorAReverse() {
   if (this->motorAAttached) {
-    ledcWrite(LEDC_CHANNEL_A1, LEDC_LOW);
-    ledcWrite(LEDC_CHANNEL_A2, LEDC_HIGH);
+    ledcWriteChannel(LEDC_CHANNEL_A1, LEDC_LOW);
+    ledcWriteChannel(LEDC_CHANNEL_A2, LEDC_HIGH);
   }
 }
 
 void DRV8833::motorAForward() {
   if (this->motorAAttached) {
-    ledcWrite(LEDC_CHANNEL_A1, LEDC_HIGH);
-    ledcWrite(LEDC_CHANNEL_A2, LEDC_LOW);
+    ledcWriteChannel(LEDC_CHANNEL_A1, LEDC_HIGH);
+    ledcWriteChannel(LEDC_CHANNEL_A2, LEDC_LOW);
   }
 }
 
 void DRV8833::motorAStop() {
   if (this->motorAAttached) {
-    ledcWrite(LEDC_CHANNEL_A1, LEDC_HIGH);
-    ledcWrite(LEDC_CHANNEL_A2, LEDC_HIGH);
+    ledcWriteChannel(LEDC_CHANNEL_A1, LEDC_HIGH);
+    ledcWriteChannel(LEDC_CHANNEL_A2, LEDC_HIGH);
   }
 }
 
 void DRV8833::motorBReverse() {
   if (this->motorBAttached) {
-    ledcWrite(LEDC_CHANNEL_B1, LEDC_LOW);
-    ledcWrite(LEDC_CHANNEL_B2, LEDC_HIGH);
+    ledcWriteChannel(LEDC_CHANNEL_B1, LEDC_LOW);
+    ledcWriteChannel(LEDC_CHANNEL_B2, LEDC_HIGH);
   }
 }
 
 void DRV8833::motorBForward() {
   if (this->motorBAttached) {
-    ledcWrite(LEDC_CHANNEL_B1, LEDC_HIGH);
-    ledcWrite(LEDC_CHANNEL_B2, LEDC_LOW);
+    ledcWriteChannel(LEDC_CHANNEL_B1, LEDC_HIGH);
+    ledcWriteChannel(LEDC_CHANNEL_B2, LEDC_LOW);
   }
 }
 
 void DRV8833::motorBStop() {
   if (this->motorBAttached) {
-    ledcWrite(LEDC_CHANNEL_B1, LEDC_HIGH);
-    ledcWrite(LEDC_CHANNEL_B2, LEDC_HIGH);
+    ledcWriteChannel(LEDC_CHANNEL_B1, LEDC_HIGH);
+    ledcWriteChannel(LEDC_CHANNEL_B2, LEDC_HIGH);
   }
 }
 

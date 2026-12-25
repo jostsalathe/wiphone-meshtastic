@@ -26,7 +26,12 @@ governing permissions and limitations under the License.
  */
 
 #include <memory>
-#include <stdatomic.h>
+#if defined(ARDUINO)
+  #include <freertos/FreeRTOS.h>
+  #include <freertos/portmacro.h>
+#else
+#include <atomic>
+#endif
 
 template <class T>
 class RingBuffer {
@@ -35,7 +40,6 @@ class RingBuffer {
         buf_(std::unique_ptr<T[]>(new T[size])),
         max_size_(size)
     { 
-        atomic_flag_clear(&lock_);
     };
 
     void put(T item);               // add element if not full
@@ -53,7 +57,15 @@ class RingBuffer {
 
   private:
     std::unique_ptr<T[]> buf_;
-    atomic_flag lock_;
+#if defined(ARDUINO)
+    portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED;
+    inline void lock() { portENTER_CRITICAL(&lock_); }
+    inline void unlock() { portEXIT_CRITICAL(&lock_); }
+#else
+    std::atomic_flag lock_ = ATOMIC_FLAG_INIT;
+    inline void lock() { while (lock_.test_and_set(std::memory_order_acquire)); }
+    inline void unlock() { lock_.clear(std::memory_order_release); }
+#endif
     size_t write_ = 0;
     size_t read_ = 0;
     const size_t max_size_;
@@ -63,19 +75,19 @@ class RingBuffer {
 
 template<class T>
 void RingBuffer<T>::zero() {
-    while (atomic_flag_test_and_set(&lock_) == 1);
+    lock();
     memset(buf_.get(), 0, max_size_*sizeof(T));
-    atomic_flag_clear(&lock_);
+    unlock();
 }
 
 template<class T>
 void RingBuffer<T>::reset() {
-    while (atomic_flag_test_and_set(&lock_) == 1);
+    lock();
 
     write_ = read_;
     full_ = false;
 
-    atomic_flag_clear(&lock_);
+    unlock();
 }
 
 template<class T>
@@ -111,7 +123,7 @@ size_t RingBuffer<T>::size() const {
 
 template<class T>
 void RingBuffer<T>::put(T item) {
-        while (atomic_flag_test_and_set(&lock_) == 1);
+        lock();
         if (!full_) {
                 buf_[write_] = item;
                 cinc(write_);
@@ -119,26 +131,26 @@ void RingBuffer<T>::put(T item) {
                         full_ = true;
                 }
         }
-        atomic_flag_clear(&lock_);
+        unlock();
 }
 
 template<class T>
 void RingBuffer<T>::forcePut(T item) {
-        while (atomic_flag_test_and_set(&lock_) == 1);
+        lock();
         if (full_) cinc(read_);
         buf_[write_] = item;
         cinc(write_);
         if (write_ == read_)
             full_ = true;
-        atomic_flag_clear(&lock_);
+        unlock();
 }
 
 template<class T>
 T RingBuffer<T>::get() {
-    while (atomic_flag_test_and_set(&lock_) == 1);
+    lock();
 
     if(empty()) {
-        atomic_flag_clear(&lock_);
+        unlock();
         return T();
     }
 
@@ -146,13 +158,13 @@ T RingBuffer<T>::get() {
     cinc(read_);
     full_ = false;
 
-    atomic_flag_clear(&lock_);
+    unlock();
     return val;
 }
 
 template<class T>
 T* RingBuffer<T>::getCopy() {
-        while (atomic_flag_test_and_set(&lock_) == 1);
+        lock();
 
         size_t current_size = this->size();
         T* d = (T*) malloc(sizeof(T)*(current_size + 1));
@@ -166,13 +178,13 @@ T* RingBuffer<T>::getCopy() {
         }
         d[current_size] = T(0);
 
-        atomic_flag_clear(&lock_);
+        unlock();
         return d;
 }
 
 template<class T>
 void RingBuffer<T>::getCopy(T* out) {
-        while (atomic_flag_test_and_set(&lock_) == 1);
+        lock();
 
         size_t current_size = this->size();
         if (current_size>0) {
@@ -185,22 +197,22 @@ void RingBuffer<T>::getCopy(T* out) {
         }
         out[current_size] = T(0);
 
-        atomic_flag_clear(&lock_);
+        unlock();
 }
 
 template<class T>
 T RingBuffer<T>::operator[](int index) {
 
-    while (atomic_flag_test_and_set(&lock_) == 1);
+    lock();
 
     if(empty()) {
-        atomic_flag_clear(&lock_);
+        unlock();
         return T();
     }
 
     auto val = buf_[(max_size_ + write_ + index) % max_size_];
 
-    atomic_flag_clear(&lock_);
+    unlock();
     return val;
 
 }

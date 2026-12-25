@@ -17,6 +17,7 @@ governing permissions and limitations under the License.
 
 #include "Arduino.h"
 #include <Wire.h>
+#include "config.h"
 
 #define SN7326_I2C_ADDR_BASE        B1011000        // 7-bit I2C address
 

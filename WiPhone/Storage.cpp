@@ -977,7 +977,7 @@ int32_t Messages::preload(bool incoming, int32_t offset, int32_t count) {
   return cnt;
 }
 
-bool Messages::loadPartition(IniFile& ini, int32_t part) {
+bool Messages::loadPartition(IniFile& ini, int part) {
   log_d("loadPartition %d", part);
   if (part < 0) {
     log_e("invalid partition number: %d", part);
@@ -1329,7 +1329,7 @@ bool Messages::deleteMessage(MessageData& msg) {
 
   // Find message
   IniFile* part = NULL;
-  int key = 0;
+  int32_t key = 0;
   bool found = this->findMessage(msg, part, key);
   log_v("found == %d", found);
 
@@ -1417,7 +1417,7 @@ void Messages::setRead(MessageData& msg) {
 
   // Find message
   IniFile* part = NULL;
-  int key = 0;
+  int32_t key = 0;
   bool found = this->findMessage(msg, part, key);
 
   // Change unread ("u") fields

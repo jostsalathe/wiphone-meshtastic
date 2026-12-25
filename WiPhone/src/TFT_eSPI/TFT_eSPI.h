@@ -118,6 +118,10 @@
 #endif
 
 #ifdef ESP32
+  #include <soc/gpio_struct.h>
+#endif
+
+#ifdef ESP32
   #include "rom/tjpgd.h"
 #endif // ESP32
 

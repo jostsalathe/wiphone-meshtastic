@@ -21,6 +21,7 @@ extern GUI gui;
 #include <SD.h>
 #include <Preferences.h>
 #include <esp_system.h>           // esp_read_mac
+#include <esp_mac.h>
 #include <lwip/sockets.h>         // the home client's polled connect (see KS_CONNECTING)
 #include <lwip/dns.h>             // home= as a DNS name: lwIP's resolver, never waited on
 #include <lwip/tcpip.h>           // ...started on the tcpip thread (tcpip_callback_with_block)
@@ -1238,7 +1239,7 @@ static bool startConnect() {
   const uint32_t ip = (uint32_t)s_ip;
   memcpy(&a.sin_addr.s_addr, &ip, 4);          // the byte order WiFiClient::connect uses
   a.sin_port = htons(T->cfg.homePort);
-  const int r = lwip_connect_r(fd, (struct sockaddr*)&a, sizeof(a));
+  const int r = lwip_connect(fd, (struct sockaddr*)&a, sizeof(a));
   if (r < 0 && errno != EINPROGRESS) {
     close(fd);
     return false;

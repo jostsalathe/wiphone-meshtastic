@@ -28,7 +28,10 @@ extern "C" {
 #define GB_WIDTH (160)
 #define GB_HEIGHT (144)
 
+#ifndef __cplusplus
 typedef uint8_t byte;
+#endif
+typedef uint8_t gb_byte_t;
 
 typedef enum
 {
@@ -109,10 +112,10 @@ typedef void (gb_audio_cb_t)(void *buffer, size_t length);
 
 int  gnuboy_init(int samplerate, gb_audio_fmt_t audio_fmt, gb_video_fmt_t video_fmt, gb_video_cb_t *video_callback, gb_audio_cb_t *audio_callback);
 void gnuboy_deinit(void);   // free WRAM/VRAM; gnuboy_init() may be called again later
-int  gnuboy_load_bios(const byte *data, size_t size);
+int  gnuboy_load_bios(const gb_byte_t *data, size_t size);
 int  gnuboy_load_bios_file(const char *file);
 void gnuboy_free_bios(void);
-int  gnuboy_load_rom(const byte *data, size_t size);
+int  gnuboy_load_rom(const gb_byte_t *data, size_t size);
 int  gnuboy_load_rom_file(const char *file);
 void gnuboy_free_rom(void);
 void gnuboy_reset(bool hard);

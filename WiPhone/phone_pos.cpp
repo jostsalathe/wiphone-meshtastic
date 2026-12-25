@@ -113,7 +113,7 @@ static bool startConnect(uint32_t ip, uint16_t port) {
   a.sin_family = AF_INET;
   memcpy(&a.sin_addr.s_addr, &ip, 4);          // (uint32_t)IPAddress is already network order
   a.sin_port = htons(port);
-  const int r = lwip_connect_r(fd, (struct sockaddr*)&a, sizeof(a));
+  const int r = lwip_connect(fd, (struct sockaddr*)&a, sizeof(a));
   if (r < 0 && errno != EINPROGRESS) {
     close(fd);
     return false;
