@@ -21,7 +21,9 @@ governing permissions and limitations under the License.
 #include "geoloc.h"        // geoSwitcherMode: what the auto-switcher's scan may do (0.9.82)
 #include "geoloc_net.h"    // geolocOnScan: Wi-Fi location's copy of a finished scan
 #include "phone_pos.h"     // phonePosStreamLive: no hop away from a live phone stream
+#include "isrg_roots.h"
 #include <esp_mac.h>
+#include <esp_eap_client.h>
 
 extern void heapEvent(const char* what);   // WiPhone.ino - the ratchet instrument
 extern void healthLogLine(const char* line);   // WiPhone.ino - the durable log; LOOP TASK ONLY
@@ -49,6 +51,109 @@ void Networks::getMac(uint8_t* mac) {
 MDNSResponder mdnsResponder;
 
 Networks wifiState;
+
+static bool s_enterpriseConfigured = false;
+
+static void wifiClearEnterpriseConfig(bool force = false) {
+  if (force || s_enterpriseConfigured) {
+    esp_wifi_sta_enterprise_disable();
+    esp_eap_client_clear_identity();
+    esp_eap_client_clear_username();
+    esp_eap_client_clear_password();
+    esp_eap_client_clear_ca_cert();
+    esp_eap_client_set_domain_name(NULL);
+  }
+  s_enterpriseConfigured = false;
+}
+
+static bool wifiStartEnterprise(const char* ssid, const char* password,
+                                const WifiEnterpriseProfile& profile) {
+  /* The SDK has no anonymous-identity setter. Blank is the supplicant default and the required
+   * 40C3 value; reject a nonblank value instead of silently ignoring it. Only the supported,
+   * certificate-validated profile is accepted. */
+  if (!ssid || !ssid[0] || strlen(ssid) > 32 || !password || !password[0] || strlen(password) > 64 ||
+      !profile.eapMethod || strcmp(profile.eapMethod, "TTLS") ||
+      !profile.innerAuth || strcmp(profile.innerAuth, "PAP") ||
+      !profile.identity || !profile.identity[0] || strlen(profile.identity) > 127 ||
+      (profile.anonymousIdentity && profile.anonymousIdentity[0]) ||
+      !profile.caTrust || strcmp(profile.caTrust, "ISRG Root X1") ||
+      !profile.serverName || !profile.serverName[0] || strlen(profile.serverName) > 255) {
+    log_e("WIFI enterprise profile refused: unsupported or incomplete secure settings");
+    return false;
+  }
+
+  if (!WiFi.STA.begin(false) || !WiFi.STA.connect(ssid, nullptr, 0, nullptr, false)) {
+    log_e("WIFI enterprise station setup failed");
+    return false;
+  }
+
+  wifi_config_t config = {};
+  esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &config);
+  if (err != ESP_OK) {
+    log_e("WIFI enterprise config read failed: %s", esp_err_to_name(err));
+    return false;
+  }
+  memset(config.sta.ssid, 0, sizeof(config.sta.ssid));
+  memcpy(config.sta.ssid, ssid, strlen(ssid));
+  memset(config.sta.password, 0, sizeof(config.sta.password));
+  config.sta.threshold.authmode = WIFI_AUTH_WPA3_ENTERPRISE;
+  config.sta.pmf_cfg.capable = true;
+  config.sta.pmf_cfg.required = true;
+  err = esp_wifi_set_config(WIFI_IF_STA, &config);
+  const char* failedAt = "station WPA3/PMF config";
+
+  static const char caCert[] = ISRG_ROOT_X1_PEM;
+  if (err == ESP_OK) {
+    failedAt = "outer TTLS method setup";
+    err = esp_eap_client_set_eap_methods(ESP_EAP_TYPE_TTLS);
+  }
+  if (err == ESP_OK) {
+    failedAt = "TTLS/PAP setup";
+    err = esp_eap_client_set_ttls_phase2_method(ESP_EAP_TTLS_PHASE2_PAP);
+  }
+  if (err == ESP_OK) {
+    failedAt = "identity setup";
+    err = esp_eap_client_set_identity((const unsigned char*)profile.identity,
+                                      strlen(profile.identity));
+  }
+  if (err == ESP_OK) {
+    failedAt = "PAP username setup";
+    err = esp_eap_client_set_username((const unsigned char*)profile.identity,
+                                      strlen(profile.identity));
+  }
+  if (err == ESP_OK) {
+    failedAt = "PAP password setup";
+    err = esp_eap_client_set_password((const unsigned char*)password, strlen(password));
+  }
+  if (err == ESP_OK) {
+    failedAt = "CA trust setup";
+    err = esp_eap_client_set_ca_cert((const unsigned char*)caCert, strlen(caCert));
+  }
+  if (err == ESP_OK) {
+    failedAt = "server-name validation setup";
+    err = esp_eap_client_set_domain_name(profile.serverName);
+  }
+  if (err == ESP_OK) {
+    failedAt = "certificate time validation setup";
+    err = esp_eap_client_set_disable_time_check(false);
+  }
+  if (err == ESP_OK) {
+    failedAt = "Enterprise enable";
+    err = esp_wifi_sta_enterprise_enable();
+  }
+  if (err == ESP_OK) {
+    s_enterpriseConfigured = true;
+    failedAt = "asynchronous station connect";
+    err = esp_wifi_connect();
+  }
+  if (err != ESP_OK) {
+    wifiClearEnterpriseConfig(true);
+    WiFi.disconnect(false);
+    log_e("WIFI enterprise %s failed: %s", failedAt, esp_err_to_name(err));
+    return false;
+  }
+  return true;
+}
 
 /* millis() of the last moment the station was known to be UP: its GOT_IP, and a DISCONNECTED
  * that ends a connected spell (a blip, a roam, an AP reboot). NOT a failed join's DISCONNECTED
@@ -608,7 +713,7 @@ void Networks::diagPrint(void (*out)(const char*)) {
   }
 }
 
-bool connectToWiFi(const char* ssid, const char* pwd) {
+bool connectToWiFi(const char* ssid, const char* pwd, const WifiEnterpriseProfile* enterprise) {
 
   // TODO: do not connect while scanning for networks
 
@@ -682,8 +787,19 @@ bool connectToWiFi(const char* ssid, const char* pwd) {
 
   //Initiate connection
   const uint32_t _wtPre = millis();
-  WiFi.begin(ssid, pwd);
+  bool started = false;
+  if (enterprise) {
+    wifiClearEnterpriseConfig();
+    started = wifiStartEnterprise(ssid, pwd, *enterprise);
+  } else {
+    wifiClearEnterpriseConfig();
+    WiFi.begin(ssid, pwd);
+    started = true;
+  }
   const uint32_t _wtBegin = millis();
+  if (!started) {
+    return false;
+  }
   if (_wtBegin - _wt0 > 150) {
     log_e("SLOW WIFI: connectToWiFi [disconnect=%u begin=%u other=%u]",
           (unsigned)(_wtDisc - _wt0), (unsigned)(_wtBegin - _wtPre),
@@ -844,6 +960,12 @@ Networks::~Networks() {
   freeNull((void **) &prefSsidDyn);
   freeNull((void **) &wifiSsidDyn);
   freeNull((void **) &wifiPassDyn);
+  freeNull((void **) &wifiEapDyn);
+  freeNull((void **) &wifiInnerDyn);
+  freeNull((void **) &wifiIdentityDyn);
+  freeNull((void **) &wifiAnonymousDyn);
+  freeNull((void **) &wifiCaDyn);
+  freeNull((void **) &wifiServerDyn);
 }
 
 void Networks::init() {
@@ -926,15 +1048,31 @@ bool Networks::loadNetworkSettings(const char* ssid) {
   // TODO: unload ini after using if it is too big (or there is no PSRAM)
   // TODO: consider that there might be multiple networks with the same name
   ini.unload();
+  freeNull((void**)&wifiSsidDyn);
+  freeNull((void**)&wifiPassDyn);
+  freeNull((void**)&wifiEapDyn);
+  freeNull((void**)&wifiInnerDyn);
+  freeNull((void**)&wifiIdentityDyn);
+  freeNull((void**)&wifiAnonymousDyn);
+  freeNull((void**)&wifiCaDyn);
+  freeNull((void**)&wifiServerDyn);
+  _wifiEnterprise = false;
   if ((ini.load() || ini.restore()) && !ini.isEmpty()) {
     int i = ini.query("s", ssid);
     if (i>=0 && ini[i].hasKey("p")) {   // check correctness        TODO: use mnemonics for these tiny key names
       // One network found
       log_d("found");
-      freeNull((void **) &wifiSsidDyn);
-      freeNull((void **) &wifiPassDyn);
       wifiSsidDyn = strdup(ssid);
       wifiPassDyn = strdup(ini[i]["p"]);
+      _wifiEnterprise = ini[i].hasKey("k") && !strcmp(ini[i]["k"], "enterprise");
+      if (_wifiEnterprise) {
+        wifiEapDyn = strdup(ini[i].getValueSafe("e", ""));
+        wifiInnerDyn = strdup(ini[i].getValueSafe("q", ""));
+        wifiIdentityDyn = strdup(ini[i].getValueSafe("i", ""));
+        wifiAnonymousDyn = strdup(ini[i].getValueSafe("a", ""));
+        wifiCaDyn = strdup(ini[i].getValueSafe("c", ""));
+        wifiServerDyn = strdup(ini[i].getValueSafe("h", ""));
+      }
       return true;
     }
   }
@@ -1004,7 +1142,9 @@ bool Networks::connectTo(const char* ssid) {
      * leaves its button at "Connect" and writes no disabled=false) — so the flags must not say
      * otherwise either: cleared here, they had a Disconnected network rejoin by itself the
      * moment the hotspot came down, with the INI still saying Disconnected. */
-    r = connectToWiFi(wifiSsidDyn, wifiPassDyn);    // "async"; false = refused, nothing started
+    WifiEnterpriseProfile enterprise = enterpriseProfile();
+    r = connectToWiFi(wifiSsidDyn, wifiPassDyn, _wifiEnterprise ? &enterprise : nullptr);
+    // "async"; false = refused, nothing started
     if (r) {
       reconnect = true;
       _userDisabled = false;

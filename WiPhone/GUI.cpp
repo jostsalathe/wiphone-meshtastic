@@ -6643,7 +6643,7 @@ static void wifiScreenStopsHotspotUploader(const char* screen) {
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - -  EditNetwork app  - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 EditNetworkApp::EditNetworkApp(LCD& lcd, ControlState& state, const char* SSID, HeaderWidget* header, FooterWidget* footer)
-  : WindowedApp(lcd, state, header, footer), FocusableApp(5), ini(Networks::filename) {
+  : WindowedApp(lcd, state, header, footer), FocusableApp(16), ini(Networks::filename) {
   log_d("EditNetworkApp");
   // It joins networks (connectTo); see the note in NetworksApp's constructor. A no-op when
   // NetworksApp opened this screen, which already closed it.
@@ -6658,8 +6658,7 @@ EditNetworkApp::EditNetworkApp(LCD& lcd, ControlState& state, const char* SSID, 
     ini[0]["desc"] = "WiPhone WiFi networks";
     ini[0]["v"] = "1";
   }
-  IF_LOG(VERBOSE)
-  ini.show();
+  // networks.ini contains passwords; never dump it through verbose logging.
 
   // if SSID is NULL - it is run as a standalone app (if yes - edit the current network)
   standAloneApp = false;
@@ -6694,8 +6693,21 @@ EditNetworkApp::EditNetworkApp(LCD& lcd, ControlState& state, const char* SSID, 
   uint16_t yOff = header->height() + 5;
 
   // Add form
-  this->addLabelInput(yOff, ssidLabel, ssidInput, "SSID:", 50);
-  this->addLabelInput(yOff, passLabel, passInput, "Password:", 100);
+  this->addInlineLabelInput(yOff, 70, ssidLabel, ssidInput, "SSID:", 50);
+
+  securityLabel = new LabelWidget(0, yOff, 70, 25, "Security:", WP_ACCENT_1, WP_COLOR_1,
+                                  fonts[AKROBAT_BOLD_18], LabelWidget::RIGHT_TO_LEFT, 8);
+  securityType = new ChoiceWidget(70, yOff, lcd.width() - 70, 25, fonts[AKROBAT_BOLD_18]);
+  securityType->addChoice("WPA2 Personal");
+  securityType->addChoice("WPA3 Enterprise");
+  securityType->setValue(0);
+  yOff += securityType->height();
+
+  passLabel = new LabelWidget(0, yOff, 70, 25, "Password:", WP_ACCENT_1, WP_COLOR_1,
+                              fonts[AKROBAT_BOLD_18], LabelWidget::RIGHT_TO_LEFT, 8);
+  passInput = new PasswordInputWidget(70, yOff, lcd.width() - 70, 25, controlState, 100,
+                                      fonts[AKROBAT_BOLD_18], InputType::AlphaNum, 3);
+  yOff += passInput->height();
 
   const uint16_t spacing = 6; // 4
   const uint16_t xOff = 2;
@@ -6740,6 +6752,52 @@ EditNetworkApp::EditNetworkApp(LCD& lcd, ControlState& state, const char* SSID, 
   
   }
 
+  // Enterprise settings page, kept separate so the form fits on the 240x320 display.
+  uint16_t eapY = header->height() + 5;
+  auto addEapChoice = [&](LabelWidget*& label, ChoiceWidget*& choice, const char* labelText,
+                          const char* value) {
+    label = new LabelWidget(0, eapY, 82, 25, labelText, WP_ACCENT_1, WP_COLOR_1,
+                            fonts[AKROBAT_BOLD_18], LabelWidget::RIGHT_TO_LEFT, 8);
+    choice = new ChoiceWidget(82, eapY, lcd.width() - 82, 25, fonts[AKROBAT_BOLD_18]);
+    choice->addChoice(value);
+    choice->setValue(0);
+    addFocusableWidget(choice);
+    eapY += 27;
+  };
+  addEapChoice(enterpriseEapLabel, enterpriseEap, "EAP:", "TTLS");
+  addEapChoice(enterpriseInnerLabel, enterpriseInner, "Inner:", "PAP");
+  addEapChoice(enterpriseCaLabel, enterpriseCa, "CA trust:", "ISRG Root X1");
+  this->addInlineLabelInput(eapY, 82, enterpriseServerLabel, enterpriseServerInput,
+                            "Server:", 255, InputType::AlphaNum);
+  this->addInlineLabelInput(eapY, 82, enterpriseIdentityLabel, enterpriseIdentityInput,
+                            "Identity:", 127, InputType::AlphaNum);
+  this->addInlineLabelInput(eapY, 82, enterpriseAnonymousLabel, enterpriseAnonymousInput,
+                            "Anon ID:", 127, InputType::AlphaNum);
+  enterprisePasswordLabel = new LabelWidget(0, eapY, 82, 25, "Password:", WP_ACCENT_1, WP_COLOR_1,
+                                            fonts[AKROBAT_BOLD_18], LabelWidget::RIGHT_TO_LEFT, 8);
+  enterprisePasswordInput = new PasswordInputWidget(82, eapY, lcd.width() - 82, 25,
+                                                     controlState, 64, fonts[AKROBAT_BOLD_18],
+                                                     InputType::AlphaNum, 3);
+  eapY += 30;
+  enterpriseBackButton = new ButtonWidget(2, eapY, "Back");
+  enterprisePresetButton = new ButtonWidget(enterpriseBackButton->width() + 8, eapY,
+                                             "40C3 preset");
+  addFocusableWidget(enterpriseServerInput);
+  addFocusableWidget(enterpriseIdentityInput);
+  addFocusableWidget(enterpriseAnonymousInput);
+  addFocusableWidget(enterprisePasswordInput);
+  addFocusableWidget(enterpriseBackButton);
+  addFocusableWidget(enterprisePresetButton);
+  enterpriseEap->deactivate();
+  enterpriseInner->deactivate();
+  enterpriseCa->deactivate();
+  enterpriseServerInput->deactivate();
+  enterpriseIdentityInput->deactivate();
+  enterpriseAnonymousInput->deactivate();
+  enterprisePasswordInput->deactivate();
+  enterpriseBackButton->deactivate();
+  enterprisePresetButton->deactivate();
+
   // Load password / populate text
   if (SSID != NULL) {
     ssidInput->setText(SSID);
@@ -6747,14 +6805,29 @@ EditNetworkApp::EditNetworkApp(LCD& lcd, ControlState& state, const char* SSID, 
     if (index>=0 && ini[index].hasKey("p")) {   // "p" - stands for "password"
       passInput->setText(ini[index]["p"]);
     }
+    if (index >= 0 && ini[index].hasKey("k") && !strcmp(ini[index]["k"], "enterprise")) {
+      securityType->setValue(1);
+      enterpriseEap->setValue(0);
+      enterpriseInner->setValue(0);
+      enterpriseCa->setValue(0);
+      enterpriseServerInput->setText(ini[index].getValueSafe("h", "radius.c3noc.net"));
+      enterpriseIdentityInput->setText(ini[index].getValueSafe("i", ""));
+      enterpriseAnonymousInput->setText(ini[index].getValueSafe("a", ""));
+      enterprisePasswordInput->setText(ini[index]["p"]);
+    }
   } else {
     ssidInput->setText("");
     passInput->setText("");
+    enterpriseServerInput->setText("radius.c3noc.net");
+    enterpriseIdentityInput->setText("");
+    enterpriseAnonymousInput->setText("");
+    enterprisePasswordInput->setText("");
   }
 
   // Focusables
   addFocusableWidget(ssidInput);
   addFocusableWidget(passInput);
+  addFocusableWidget(securityType);
   addFocusableWidget(saveButton);
   if (forgetButton != NULL) {
     addFocusableWidget(forgetButton);
@@ -6781,11 +6854,79 @@ EditNetworkApp::~EditNetworkApp() {
   delete ssidInput;
   delete passLabel;
   delete passInput;
+  delete securityLabel;
+  delete securityType;
   delete saveButton;
+  delete forgetButton;
+  delete connectionButton;
   if(wifiOnOff){
     delete wifiOnOff;
   }
-  
+  delete enterpriseEapLabel;
+  delete enterpriseEap;
+  delete enterpriseInnerLabel;
+  delete enterpriseInner;
+  delete enterpriseCaLabel;
+  delete enterpriseCa;
+  delete enterpriseServerLabel;
+  delete enterpriseServerInput;
+  delete enterpriseIdentityLabel;
+  delete enterpriseIdentityInput;
+  delete enterpriseAnonymousLabel;
+  delete enterpriseAnonymousInput;
+  delete enterprisePasswordLabel;
+  delete enterprisePasswordInput;
+  delete enterpriseBackButton;
+  delete enterprisePresetButton;
+}
+
+void EditNetworkApp::setEnterprisePage(bool show) {
+  if (enterprisePage == show) {
+    return;
+  }
+  enterprisePage = show;
+  auto setActive = [show](FocusableWidget* widget) {
+    if (show) widget->activate();
+    else widget->deactivate();
+  };
+  setActive(ssidInput);
+  setActive(passInput);
+  setActive(securityType);
+  setActive(saveButton);
+  if (forgetButton) setActive(forgetButton);
+  if (connectionButton) setActive(connectionButton);
+  if (wifiOnOff) setActive(wifiOnOff);
+  setActive(enterpriseEap);
+  setActive(enterpriseInner);
+  setActive(enterpriseCa);
+  setActive(enterpriseServerInput);
+  setActive(enterpriseIdentityInput);
+  setActive(enterpriseAnonymousInput);
+  setActive(enterprisePasswordInput);
+  setActive(enterpriseBackButton);
+  setActive(enterprisePresetButton);
+
+  if (show) {
+    enterprisePasswordInput->setText(passInput->getText());
+    setFocus(enterpriseIdentityInput);
+  } else {
+    passInput->setText(enterprisePasswordInput->getText());
+    setFocus(securityType);
+  }
+  screenInited = false;
+}
+
+void EditNetworkApp::apply40C3Preset() {
+  ssidInput->setText("40C3");
+  securityType->setValue(1);
+  enterpriseEap->setValue(0);
+  enterpriseInner->setValue(0);
+  enterpriseCa->setValue(0);
+  enterpriseServerInput->setText("radius.c3noc.net");
+  enterpriseIdentityInput->setText("40C3");
+  enterpriseAnonymousInput->setText("");
+  enterprisePasswordInput->setText("40C3");
+  screenInited = false;
 }
 
 appEventResult EditNetworkApp::processEvent(EventType event) {
@@ -6815,6 +6956,28 @@ appEventResult EditNetworkApp::processEvent(EventType event) {
      * save) — so one OK on Save from there was enough. Nothing is written; the screen stays. */
     log_e("WIFI: Save refused - the SSID is blank (type the network's name first)");
 
+  } else if (LOGIC_BUTTON_OK(event) && focusedWidget == saveButton &&
+             securityType->getValue() == 1 &&
+             ((!enterpriseIdentityInput->getText()[0]) ||
+              (!enterprisePasswordInput->getText()[0]) ||
+              enterpriseAnonymousInput->getText()[0] ||
+              enterpriseEap->getValue() != 0 || enterpriseInner->getValue() != 0 ||
+              enterpriseCa->getValue() != 0 || !enterpriseServerInput->getText()[0])) {
+    log_e("WIFI: Enterprise profile needs TTLS/PAP, identity, password, blank anonymous ID, "
+          "ISRG Root X1 and a server name");
+
+  } else if (!enterprisePage && event == WIPHONE_KEY_SELECT && focusedWidget == securityType &&
+             securityType->getValue() == 1) {
+    setEnterprisePage(true);
+
+  } else if (enterprisePage && (event == WIPHONE_KEY_CALL || event == WIPHONE_KEY_SELECT ||
+                                LOGIC_BUTTON_OK(event))) {
+    if (focusedWidget == enterpriseBackButton) {
+      setEnterprisePage(false);
+    } else if (focusedWidget == enterprisePresetButton) {
+      apply40C3Preset();
+    }
+
   } else if (LOGIC_BUTTON_OK(event) && focusedWidget == saveButton) {
 
     // If "OK" was pressed while one of saveButton selected
@@ -6825,13 +6988,34 @@ appEventResult EditNetworkApp::processEvent(EventType event) {
     // Reflect changes to NanoINI
     int index = ini.query("s", ssidInput->getText());       // "s" key stands for "SSID"
     if (index >= 0) {
-      ini[index]["p"] = passInput->getText();               // update password for a known network ("p" key")
+      ini[index]["p"] = securityType->getValue() == 1
+                            ? enterprisePasswordInput->getText() : passInput->getText();
     } else {
       int i = ini.addSection();
       ini[i]["s"] = ssidInput->getText();
-      ini[i]["p"] = passInput->getText();
+      ini[i]["p"] = securityType->getValue() == 1
+                         ? enterprisePasswordInput->getText() : passInput->getText();
       // TODO: maybe we don't always want to set the network as preferred?
       ini.setUniqueFlag(i, "m");                            // "m" (for "main") is the preferred network flag
+    }
+
+    index = ini.query("s", ssidInput->getText());
+    if (securityType->getValue() == 1) {
+      ini[index]["k"] = "enterprise";
+      ini[index]["e"] = "TTLS";
+      ini[index]["q"] = "PAP";
+      ini[index]["i"] = enterpriseIdentityInput->getText();
+      ini[index]["a"] = enterpriseAnonymousInput->getText();
+      ini[index]["c"] = "ISRG Root X1";
+      ini[index]["h"] = enterpriseServerInput->getText();
+    } else {
+      ini[index].remove("k");
+      ini[index].remove("e");
+      ini[index].remove("q");
+      ini[index].remove("i");
+      ini[index].remove("a");
+      ini[index].remove("c");
+      ini[index].remove("h");
     }
 
     // Save to file, reload current network
@@ -6925,7 +7109,7 @@ appEventResult EditNetworkApp::processEvent(EventType event) {
         if (connectionButton != NULL) {
           connectionButton->setText("Connecting");
         }
-        //((GUIWidget*) connectionButton)->redraw(lcd);         // TODO: works, but doesn't separate event processing from redrawing well (move connecting logic elsewhere)
+      //((GUIWidget*) connectionButton)->redraw(lcd);         // TODO: works, but doesn't separate event processing from redrawing well (move connecting logic elsewhere)
 
         int i = ini.query("s", ssidInput->getText());                   // "s" for "SSID"
         if (i >= 0 && ini.setUniqueFlag(i, "m") && ini.store()) {       // "m" for "main" (preferred network)
@@ -7017,20 +7201,45 @@ void EditNetworkApp::redrawScreen(bool redrawAll) {
 
   if (!screenInited || redrawAll) {
     ((GUIWidget*) clearRect)->redraw(lcd);
-    ((GUIWidget*) ssidLabel)->redraw(lcd);
-    ((GUIWidget*) passLabel)->redraw(lcd);
   }
-  ((GUIWidget*) ssidInput)->redraw(lcd);
-  ((GUIWidget*) passInput)->redraw(lcd);
-  ((GUIWidget*) saveButton)->redraw(lcd);
-  if (forgetButton != NULL) {
-    ((GUIWidget*) forgetButton)->redraw(lcd);
-  }
-  if (connectionButton != NULL) {
-    ((GUIWidget*) connectionButton)->redraw(lcd);
-  }
-  if (wifiOnOff != NULL) {
-    ((GUIWidget*) wifiOnOff)->redraw(lcd);
+  if (enterprisePage) {
+    if (!screenInited || redrawAll) {
+      ((GUIWidget*) enterpriseEapLabel)->redraw(lcd);
+      ((GUIWidget*) enterpriseInnerLabel)->redraw(lcd);
+      ((GUIWidget*) enterpriseCaLabel)->redraw(lcd);
+      ((GUIWidget*) enterpriseServerLabel)->redraw(lcd);
+      ((GUIWidget*) enterpriseIdentityLabel)->redraw(lcd);
+      ((GUIWidget*) enterpriseAnonymousLabel)->redraw(lcd);
+      ((GUIWidget*) enterprisePasswordLabel)->redraw(lcd);
+    }
+    ((GUIWidget*) enterpriseEap)->redraw(lcd);
+    ((GUIWidget*) enterpriseInner)->redraw(lcd);
+    ((GUIWidget*) enterpriseCa)->redraw(lcd);
+    ((GUIWidget*) enterpriseServerInput)->redraw(lcd);
+    ((GUIWidget*) enterpriseIdentityInput)->redraw(lcd);
+    ((GUIWidget*) enterpriseAnonymousInput)->redraw(lcd);
+    ((GUIWidget*) enterprisePasswordInput)->redraw(lcd);
+    ((GUIWidget*) enterpriseBackButton)->redraw(lcd);
+    ((GUIWidget*) enterprisePresetButton)->redraw(lcd);
+  } else {
+    if (!screenInited || redrawAll) {
+      ((GUIWidget*) ssidLabel)->redraw(lcd);
+      ((GUIWidget*) securityLabel)->redraw(lcd);
+      ((GUIWidget*) passLabel)->redraw(lcd);
+    }
+    ((GUIWidget*) ssidInput)->redraw(lcd);
+    ((GUIWidget*) securityType)->redraw(lcd);
+    ((GUIWidget*) passInput)->redraw(lcd);
+    ((GUIWidget*) saveButton)->redraw(lcd);
+    if (forgetButton != NULL) {
+      ((GUIWidget*) forgetButton)->redraw(lcd);
+    }
+    if (connectionButton != NULL) {
+      ((GUIWidget*) connectionButton)->redraw(lcd);
+    }
+    if (wifiOnOff != NULL) {
+      ((GUIWidget*) wifiOnOff)->redraw(lcd);
+    }
   }
   
   screenInited = true;
@@ -7735,8 +7944,7 @@ void NetworksApp::loadIni() {
     ini[0]["desc"] = "WiPhone WiFi networks";
     ini[0]["v"] = "1";
   }
-  IF_LOG(VERBOSE)
-  ini.show();
+  // networks.ini contains passwords; never dump it through verbose logging.
 }
 
 appEventResult NetworksApp::processEvent(EventType event) {

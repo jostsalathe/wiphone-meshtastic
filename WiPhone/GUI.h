@@ -2889,12 +2889,36 @@ protected:
   LabelWidget* ssidLabel;
   TextInputWidget* ssidInput;
   LabelWidget* passLabel;
-  TextInputWidget* passInput;
+  PasswordInputWidget* passInput;
+  LabelWidget* securityLabel;
+  ChoiceWidget* securityType;
   ButtonWidget* saveButton;
   ButtonWidget* forgetButton;
   ButtonWidget* connectionButton;   // Connect / Disconnect
   ChoiceWidget* wifiOnOff;
   ChoiceWidget::ChoiceValue lastWifiOnOff;   // act only when the toggle CHANGES
+
+  // Enterprise settings are on a separate page so all credential and validation fields fit.
+  bool enterprisePage = false;
+  LabelWidget* enterpriseEapLabel = NULL;
+  ChoiceWidget* enterpriseEap = NULL;
+  LabelWidget* enterpriseInnerLabel = NULL;
+  ChoiceWidget* enterpriseInner = NULL;
+  LabelWidget* enterpriseCaLabel = NULL;
+  ChoiceWidget* enterpriseCa = NULL;
+  LabelWidget* enterpriseServerLabel = NULL;
+  TextInputWidget* enterpriseServerInput = NULL;
+  LabelWidget* enterpriseIdentityLabel = NULL;
+  TextInputWidget* enterpriseIdentityInput = NULL;
+  LabelWidget* enterpriseAnonymousLabel = NULL;
+  TextInputWidget* enterpriseAnonymousInput = NULL;
+  LabelWidget* enterprisePasswordLabel = NULL;
+  PasswordInputWidget* enterprisePasswordInput = NULL;
+  ButtonWidget* enterpriseBackButton = NULL;
+  ButtonWidget* enterprisePresetButton = NULL;
+
+  void setEnterprisePage(bool show);
+  void apply40C3Preset();
 
   bool screenInited;
   bool standAloneApp;

@@ -33,9 +33,23 @@ governing permissions and limitations under the License.
 //IP address to send UDP data to: either use the ip address of the server or a network broadcast address
 
 
-/* The tree's ONE WiFi.begin(ssid, pwd). False = refused (a Game Boy game or a live hotspot owns the
- * radio - see wifiStationBlockedBy()); nothing was started. */
-extern bool connectToWiFi(const char* ssid, const char* pwd);
+/* A persisted Enterprise profile passed into the same station-policy join path as ordinary
+ * saved networks. This firmware intentionally implements the 40C3-compatible TTLS/PAP profile
+ * with the ISRG Root X1 anchor and a required RADIUS server name. */
+struct WifiEnterpriseProfile {
+  const char* eapMethod;
+  const char* innerAuth;
+  const char* identity;
+  const char* anonymousIdentity;
+  const char* caTrust;
+  const char* serverName;
+};
+
+/* The tree's ONE WiFi join path. False = refused (a Game Boy game or a live hotspot owns the
+ * radio - see wifiStationBlockedBy()); nothing was started, or the requested secure profile was
+ * invalid/unavailable. */
+extern bool connectToWiFi(const char* ssid, const char* pwd,
+                          const WifiEnterpriseProfile* enterprise = nullptr);
 
 /* ── MAY THE STATION COME BACK? (0.9.79, WiPhone/wifi_policy.h) ──────────────────────────
  * 🛑 EVERY SITE THAT TURNED THE RADIO OFF, OR LENT IT TO A HOTSPOT, GIVES IT BACK THROUGH
@@ -220,6 +234,10 @@ public:
   const char* pass() {
     return wifiPassDyn;
   }
+  bool isEnterprise() const { return _wifiEnterprise; }
+  WifiEnterpriseProfile enterpriseProfile() const {
+    return {wifiEapDyn, wifiInnerDyn, wifiIdentityDyn, wifiAnonymousDyn, wifiCaDyn, wifiServerDyn};
+  }
   const char* prefSsid() {
     return prefSsidDyn;
   }
@@ -246,6 +264,13 @@ protected:
   char* prefSsidDyn;
   char* wifiSsidDyn;    // current (or last) WiFi network
   char* wifiPassDyn;
+  bool  _wifiEnterprise = false;
+  char* wifiEapDyn = NULL;
+  char* wifiInnerDyn = NULL;
+  char* wifiIdentityDyn = NULL;
+  char* wifiAnonymousDyn = NULL;
+  char* wifiCaDyn = NULL;
+  char* wifiServerDyn = NULL;
 
   // Auto-switch state
   int8_t   _autoSwitch = -1;        // -1 = not loaded from ini yet
