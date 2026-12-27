@@ -379,11 +379,12 @@ static void wifiAutoReconnectArm(bool armed) {
   wifiAutoReconnectApply();
 }
 
-/* 16.5 dBm, on every join this file starts: connectToWiFi()'s and wifiRestoreStation()'s JOIN (the
+/* 20 dBm, on every join this file starts: connectToWiFi()'s and wifiRestoreStation()'s JOIN (the
  * restore's bare begin() skipped it, and the duplicate retry R2 removed was what re-applied it).
- * The unit is 0.25 dBm. The limit in Germany is 20 dBm EIRP, antenna gain included, so stay below it:
- * the antenna's gain is not known. `wifi why` prints the value the driver took. */
-#define WIFI_TX_POWER_QDBM 66
+ * The unit is 0.25 dBm; 80 is the driver's highest step. ⚠ The limit in Germany is 20 dBm EIRP, antenna
+ * gain included: with an antenna gain above 0 dBi this setting can exceed it (the gain is not known).
+ * `wifi why` prints the value the driver took. */
+#define WIFI_TX_POWER_QDBM 80
 static void wifiCapTxPower() {
   int rv = 0;
   if ((rv = esp_wifi_set_max_tx_power(WIFI_TX_POWER_QDBM)) != ESP_OK) {
