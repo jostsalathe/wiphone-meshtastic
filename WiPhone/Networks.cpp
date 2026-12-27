@@ -260,6 +260,14 @@ uint32_t lastWifiConnectAttemptMs() {
   return s_msLastConnectAttempt;
 }
 
+bool wifiLoginPending(uint32_t now) {
+  if (!wifiState.isEnterprise() || wifiState.isConnected()) {
+    return false;
+  }
+  wifi_ap_record_t ap;
+  return wifiLoginInProgress(true, esp_wifi_sta_get_ap_info(&ap) == ESP_OK, now, s_msLastConnectAttempt);
+}
+
 void noteWifiJoinStarted() {
   s_msLastConnectAttempt = millis();
 }
@@ -1656,7 +1664,7 @@ void Networks::autoSwitchTick(bool screenOn) {
       return;
     }
     if (!connected &&
-        (uint32_t)(now - lastWifiConnectAttemptMs()) < 10000u) {
+        ((uint32_t)(now - lastWifiConnectAttemptMs()) < 10000u || wifiLoginPending(now))) {
       /* A join younger than 10 s is still associating/DHCPing — it reads as 'not
        * connected' but is about to not be. The pre-scan disconnect below would abort it:
        * measured 2026-08-27, the screen-wake retry and the wake-forced scan killed each

@@ -77,6 +77,7 @@ const char* wifiStationBlockedBy();
  * wifi_policy.h's wifiJoinAgeMs/wifiJoinYoungAt against the loop's `now`: a join stamped later
  * in the same pass is AHEAD of it, and a plain `now - stamp` calls that ~49 days old. */
 uint32_t lastWifiConnectAttemptMs();
+bool     wifiLoginPending(uint32_t now);   // an Enterprise login is running: do not disconnect it
 void     noteWifiJoinStarted();       // a join begun outside connectToWiFi() (a bare WiFi.begin())
 
 /* ── THE CORE'S AUTO-RECONNECT, HELD OFF FOR A SCOPE (0.9.79 review R1; wifi_policy.h) ──────

@@ -323,6 +323,14 @@ int main() {
     ok(bad == 0, "on <=> armed and no hold, in all 8 states");
   }
 
+  // An Enterprise login outlasts the 20 s retry; it is protected only while it is really running.
+  ok(wifiLoginInProgress(true, true, 25000, 1000), "a 24 s old login still associated is kept");
+  ok(!wifiLoginInProgress(true, false, 25000, 1000), "a failed login does not hold up the retry");
+  ok(!wifiLoginInProgress(false, true, 25000, 1000), "a personal network keeps the old timing");
+  ok(!wifiLoginInProgress(true, true, 61000, 1000), "a stuck login ends at the limit");
+  ok(!wifiLoginInProgress(true, true, 5000, 0), "no join was ever started");
+  ok(wifiLoginInProgress(true, true, 1000, 1005), "a join stamped later in this pass is age 0");
+
   printf("\n%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

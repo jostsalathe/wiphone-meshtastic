@@ -4198,7 +4198,7 @@ void loop() {
       }
       bool due = elapsedMillis(now, msLastWifiRetry, retryMs);
       if (wokeNow && !wifiState.isConnected() && wifiState.stationAllowed() &&
-          wifiRetryMayBegin(now, lastWifiConnectAttemptMs())) {
+          wifiRetryMayBegin(now, lastWifiConnectAttemptMs()) && !wifiLoginPending(now)) {
         /* Someone just picked the phone up: try NOW — unless a join started in the last
          * ten seconds, in which case hard-cycling the radio would abort an association
          * that was about to succeed and make the wake path SLOWER, not faster. */
@@ -4230,7 +4230,7 @@ void loop() {
        * stamp ahead of `now` as age 0 (wifi_policy.h) - the plain subtraction the wake branch used
        * could not see it. `due` stays true: if the join has not associated in 10 s, this runs. */
       if (wifiStationWanted() && !wifiState.scanBusy() && wifiState.doReconnect() && !wifiState.isConnected() && due &&
-          wifiRetryMayBegin(now, lastWifiConnectAttemptMs())) {
+          wifiRetryMayBegin(now, lastWifiConnectAttemptMs()) && !wifiLoginPending(now)) {
         /* 🔑 DON'T SPEND 30 SECONDS OF RADIO ON AIR WE WERE JUST TOLD IS EMPTY. A scan is
          * ~350 ms; a failed join holds the radio associating for up to 30 s before the
          * quiesce below disconnects it, which is the largest remaining out-of-range cost.
@@ -4280,6 +4280,8 @@ void loop() {
          * deadline in the same pass. */
         if (wifiJoinAgeMs(now, lastAttempt) < 30000u) {
           s_wifiQuiesceAtMs = lastAttempt + 30000u;
+        } else if (wifiLoginPending(now)) {
+          s_wifiQuiesceAtMs = now + 1000u;       // ask again: it ends, or runs into its limit
         } else {
           s_wifiQuiesceAtMs = 0;
           TIME_STEP("WiFi.disconnect(quiesce)", WiFi.disconnect());

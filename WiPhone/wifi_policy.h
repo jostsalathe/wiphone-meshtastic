@@ -131,6 +131,17 @@ static inline bool wifiRetryMayBegin(uint32_t now, uint32_t lastJoinMs) {
   return !wifiJoinYoungAt(now, lastJoinMs);
 }
 
+/* ── AN ENTERPRISE LOGIN MAY NEED MORE THAN ONE RETRY PERIOD ───────────────────────────────────
+ * The EAP exchange is a dozen round trips after associating, each repeated on a weak link, so it
+ * outlasts the loop's 20 s retry - which then disconnected a login still in progress (measured:
+ * reason ASSOC_LEAVE every 20 s). `associated`: the driver has an AP although there is no IP yet.
+ * A login that failed has none, so the retry is not held up by it; the limit ends a stuck one. */
+#define WIFI_LOGIN_MAX_MS 60000u
+
+static inline bool wifiLoginInProgress(bool enterprise, bool associated, uint32_t now, uint32_t lastJoinMs) {
+  return enterprise && associated && lastJoinMs != 0 && wifiJoinAgeMs(now, lastJoinMs) < WIFI_LOGIN_MAX_MS;
+}
+
 /* ── THE CORE'S AUTO-RECONNECT: ONE FLAG, ONE OWNER (0.9.79 review R1) ────────────────────────
  * arduino-esp32 1.0.6's event task answers a STA_DISCONNECTED with reason >= 200 (not 202) - an
  * out-of-range NO_AP_FOUND above all - with `WiFi.disconnect(); WiFi.begin();` whenever
