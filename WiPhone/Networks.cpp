@@ -99,6 +99,9 @@ static bool wifiStartEnterprise(const char* ssid, const char* password,
   config.sta.threshold.authmode = WIFI_AUTH_WPA3_ENTERPRISE;
   config.sta.pmf_cfg.capable = true;
   config.sta.pmf_cfg.required = true;
+  // Many APs share this SSID: join the strongest one, not the first one heard.
+  config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
   err = esp_wifi_set_config(WIFI_IF_STA, &config);
   const char* failedAt = "station WPA3/PMF config";
 
