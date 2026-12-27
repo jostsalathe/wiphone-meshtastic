@@ -117,6 +117,8 @@ governing permissions and limitations under the License.
 #define WIPHONE_SHIFT_KEY     '#'
 #define WIPHONE_SYMBOLS_KEY   '*'
 #define WIPHONE_UNLOCK_KEY2   '*'
+#define WIPHONE_LOCK_KEY2     '*'       // Menu, then this: locks the keypad from the home screen
+#define KEYPAD_LOCK_CHORD_MS  2500      // ...if it comes this soon after Menu (same as the unlock)
 
 // Key codes
 #define WIPHONE_KEY_BACK    8       // top right button

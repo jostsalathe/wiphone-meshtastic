@@ -3411,6 +3411,10 @@ protected:
   bool lcdOn = false;             // is the screen backlight supposed to be ON or OFF?
   void (*lcdOnOff)(bool);
 
+  // Keypad lock shortcut: Menu on the home screen, then '*'
+  bool lockChordArmed = false;        // was Menu on the home screen the previous key?
+  uint32_t msLockChordArmed = 0;      // when was it pressed
+
   // Screen dimming events
   uint32_t msLastKeypadEvent = 0;     // track keypad events for screen dimming and locking
 

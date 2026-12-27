@@ -1445,8 +1445,16 @@ appEventResult GUI::processEvent(uint32_t now, EventType event) {
 
   // Pre-process
   EventType keyNext = 0;   // one keypress can generate two inputs sometimes
+  bool lockChord = false;  // is this the '*' right after Menu on the home screen?
   if (IS_KEYBOARD(event)) {
     this->msLastKeypadEvent = now;
+
+    // Only the very next key can complete the lock shortcut (0 is a swallowed key, not a press)
+    if (event) {
+      lockChord = lockChordArmed && event == WIPHONE_LOCK_KEY2 &&
+                  now - msLockChordArmed <= KEYPAD_LOCK_CHORD_MS;
+      lockChordArmed = false;
+    }
 
     // Process unlocking
     log_d("locked = %d, event = %x", state.locked, event);
@@ -1777,6 +1785,10 @@ appEventResult GUI::processEvent(uint32_t now, EventType event) {
         } else {
           log_d("MENU, event = %x", event);
           enterApp(GUI_APP_MENU);
+          if (appID == GUI_APP_CLOCK && (event == WIPHONE_KEY_OK || event == WIPHONE_KEY_SELECT)) {
+            lockChordArmed = true;
+            msLockChordArmed = now;
+          }
 
           // Restore header and footer text
           int16_t menuIndex = findMenu(curMenuId);
@@ -1815,6 +1827,14 @@ appEventResult GUI::processEvent(uint32_t now, EventType event) {
         res |= REDRAW_ALL;
       } else if (messageIconAppears) {
         res |= REDRAW_HEADER;
+      } else if (lockChord) {
+        /* Menu, then '*': lock the keypad. The same lock the screen timeout sets, so OK then '*'
+         * unlocks it and a ringing call still opens it on any key. It works with "Lock screen" set
+         * to No as well: that setting is about locking by itself. A later '*' goes to the dialer,
+         * as before. Back to the home screen first, so that is what unlocking returns to. */
+        enterApp(GUI_APP_CLOCK);
+        state.locked = true;
+        res |= REDRAW_SCREEN | LOCK_UNLOCK;
       } else if (event >= '0' && event <='9' || event == '*' || event == '#') {
         enterApp(GUI_APP_DIALING);
         if (runningApp) {
