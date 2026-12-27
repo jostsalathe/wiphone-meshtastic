@@ -6885,26 +6885,26 @@ void EditNetworkApp::setEnterprisePage(bool show) {
     return;
   }
   enterprisePage = show;
-  auto setActive = [show](FocusableWidget* widget) {
-    if (show) widget->activate();
+  auto setActive = [](FocusableWidget* widget, bool active) {
+    if (active) widget->activate();
     else widget->deactivate();
   };
-  setActive(ssidInput);
-  setActive(passInput);
-  setActive(securityType);
-  setActive(saveButton);
-  if (forgetButton) setActive(forgetButton);
-  if (connectionButton) setActive(connectionButton);
-  if (wifiOnOff) setActive(wifiOnOff);
-  setActive(enterpriseEap);
-  setActive(enterpriseInner);
-  setActive(enterpriseCa);
-  setActive(enterpriseServerInput);
-  setActive(enterpriseIdentityInput);
-  setActive(enterpriseAnonymousInput);
-  setActive(enterprisePasswordInput);
-  setActive(enterpriseBackButton);
-  setActive(enterprisePresetButton);
+  setActive(ssidInput, !show);
+  setActive(passInput, !show);
+  setActive(securityType, !show);
+  setActive(saveButton, !show);
+  if (forgetButton) setActive(forgetButton, !show);
+  if (connectionButton) setActive(connectionButton, !show);
+  if (wifiOnOff) setActive(wifiOnOff, !show);
+  setActive(enterpriseEap, show);
+  setActive(enterpriseInner, show);
+  setActive(enterpriseCa, show);
+  setActive(enterpriseServerInput, show);
+  setActive(enterpriseIdentityInput, show);
+  setActive(enterpriseAnonymousInput, show);
+  setActive(enterprisePasswordInput, show);
+  setActive(enterpriseBackButton, show);
+  setActive(enterprisePresetButton, show);
 
   if (show) {
     enterprisePasswordInput->setText(passInput->getText());
