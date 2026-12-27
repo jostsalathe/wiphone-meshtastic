@@ -82,7 +82,10 @@ static bool wifiStartEnterprise(const char* ssid, const char* password,
     return false;
   }
 
-  if (!WiFi.STA.begin(false) || !WiFi.STA.connect(ssid, nullptr, 0, nullptr, false)) {
+  // The driver refuses a new config while an attempt runs, such as the core's retry at boot.
+  const bool staUp = WiFi.STA.begin(false);
+  esp_wifi_disconnect();
+  if (!staUp || !WiFi.STA.connect(ssid, nullptr, 0, nullptr, false)) {
     log_e("WIFI enterprise station setup failed");
     return false;
   }
@@ -148,6 +151,7 @@ static bool wifiStartEnterprise(const char* ssid, const char* password,
   if (err == ESP_OK) {
     s_enterpriseConfigured = true;
     failedAt = "asynchronous station connect";
+    esp_wifi_disconnect();             // end any attempt begun before this profile was set
     err = esp_wifi_connect();
   }
   if (err != ESP_OK) {
@@ -758,7 +762,16 @@ bool connectToWiFi(const char* ssid, const char* pwd, const WifiEnterpriseProfil
    * ⚠ The FULL cycle still exists deliberately elsewhere (`WiFi.disconnect(true, true)` in the
    * hard reset) — this is only the reconnect path. */
   const uint32_t _wt0 = millis();
+  /* The core answers a disconnect with its own connect, from the event task. That connect races the
+   * Enterprise setup below: esp_wifi_connect() then fails with ESP_ERR_WIFI_CONN and the join is
+   * torn down. Keep the core out until our own connect has been issued. */
+  if (enterprise) {
+    WiFi.setAutoReconnect(false);
+  }
   WiFi.disconnect(false);
+  if (enterprise) {
+    delay(50);                         // let the event task finish with the disconnect
+  }
   const uint32_t _wtDisc = millis();
   wifiState.setConnected(false, false);
 
@@ -795,6 +808,7 @@ bool connectToWiFi(const char* ssid, const char* pwd, const WifiEnterpriseProfil
   if (enterprise) {
     wifiClearEnterpriseConfig();
     started = wifiStartEnterprise(ssid, pwd, *enterprise);
+    wifiAutoReconnectApply();
   } else {
     wifiClearEnterpriseConfig();
     WiFi.begin(ssid, pwd);
