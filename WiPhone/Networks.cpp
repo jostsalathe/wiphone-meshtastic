@@ -127,7 +127,8 @@ static bool wifiStartEnterprise(const char* ssid, const char* password,
   }
   if (err == ESP_OK) {
     failedAt = "CA trust setup";
-    err = esp_eap_client_set_ca_cert((const unsigned char*)caCert, strlen(caCert));
+    // mbedTLS only accepts PEM when the length includes the terminating NUL.
+    err = esp_eap_client_set_ca_cert((const unsigned char*)caCert, sizeof(caCert));
   }
   if (err == ESP_OK) {
     failedAt = "server-name validation setup";
