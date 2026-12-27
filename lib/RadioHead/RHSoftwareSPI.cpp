@@ -9,6 +9,8 @@ RHSoftwareSPI::RHSoftwareSPI(Frequency frequency, BitOrder bitOrder, DataMode da
     :
     RHGenericSPI(frequency, bitOrder, dataMode)
 {
+    // Store defaults only. On ESP32, the default pins can be connected to
+    // flash. The caller must be able to select board pins before GPIO is used.
     setPins(12, 11, 13);
 }
 
@@ -108,6 +110,9 @@ void RHSoftwareSPI::begin()
     {
 	_clockPhase = 1;
     }
+    pinMode(_miso, INPUT);
+    pinMode(_mosi, OUTPUT);
+    pinMode(_sck, OUTPUT);
     digitalWrite(_sck, _clockPolarity);
 
     // Caution: these counts assume that digitalWrite is very fast, which is usually not true
@@ -148,11 +153,6 @@ void RHSoftwareSPI::setPins(uint8_t miso, uint8_t mosi, uint8_t sck)
     _miso = miso;
     _mosi = mosi;
     _sck = sck;
-
-    pinMode(_miso, INPUT);
-    pinMode(_mosi, OUTPUT);
-    pinMode(_sck, OUTPUT);
-    digitalWrite(_sck, _clockPolarity);
 }
 
 
