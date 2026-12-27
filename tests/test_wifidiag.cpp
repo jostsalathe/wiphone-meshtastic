@@ -72,7 +72,8 @@ static void testNames() {
   ok(!strcmp(wifiReasonName(15), "4WAY_HANDSHAKE_TIMEOUT"), "15");
   ok(!strcmp(wifiReasonName(24), "CIPHER_SUITE_REJECTED"), "24");
   ok(!strcmp(wifiReasonName(12), "?"), "12 is unassigned in IDF 3.3");
-  ok(!strcmp(wifiReasonName(0), "?") && !strcmp(wifiReasonName(207), "?"), "out of range");
+  ok(!strcmp(wifiReasonName(0), "?") && !strcmp(wifiReasonName(213), "?"), "out of range");
+  ok(!strcmp(wifiReasonName(210), "NO_AP_COMPATIBLE_SECURITY"), "210 (IDF 5)");
   ok(!strcmp(wifiErrName(0x3006), "ESP_ERR_WIFI_STATE"), "0x3006 = ESP_ERR_WIFI_BASE + 6");
   ok(!strcmp(wifiErrName(0x3002), "ESP_ERR_WIFI_NOT_STARTED"), "0x3002");
   ok(!strcmp(wifiErrName(0x107), "ESP_ERR_TIMEOUT"), "0x107");

@@ -3223,9 +3223,10 @@ static void run(char* line) {
      * focus. Landing on them by `key` walks through Settings was the fragile part. */
     else if (!strcasecmp(arg, "wifi"))   app = GUI_APP_NETWORKS;
     else if (!strcasecmp(arg, "wifiedit")) app = GUI_APP_EDITWIFI;
+    else if (!strcasecmp(arg, "wifistatus")) app = GUI_APP_WIFI_STATUS;
     else if (!strcasecmp(arg, "clock") || !*arg) app = GUI_APP_CLOCK;
     else {
-      say("open: maps | almanac | weather | ai | photos | books | music | mesh | gbc | files | wifi | wifiedit | clock\n");
+      say("open: maps | almanac | weather | ai | photos | books | music | mesh | gbc | files | wifi | wifiedit | wifistatus | clock\n");
       return;
     }
     if (gui.openAppFromConsole(app)) {

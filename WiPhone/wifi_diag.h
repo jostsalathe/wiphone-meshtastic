@@ -24,7 +24,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* IDF 3.3 disconnect reason -> its name ("BEACON_TIMEOUT"); "?" for a number IDF 3.3 never sends. */
+/* IDF 3.3 disconnect reason -> its name ("BEACON_TIMEOUT"); "?" for an unknown number.
+ * 207-212 are IDF 5.x's: 210 and 211 are how an AP without the asked-for security shows up. */
 const char* wifiReasonName(unsigned reason);
 
 /* The wl_status_t (as the number HEALTH `wifi=` prints) the 1.0.6 core sets on a STA_DISCONNECTED
@@ -117,6 +118,9 @@ public:
   }
   bool linked() const {
     return _linked;
+  }
+  uint32_t linkMs() const {
+    return _connMs;                     // millis() of the CONNECTED that made it
   }
   uint8_t linkChan() const {
     return _connChan;

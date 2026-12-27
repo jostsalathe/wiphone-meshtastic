@@ -27,6 +27,7 @@ governing permissions and limitations under the License.
 #include "sms_mirror_rx.h"   // sipCompleteAddress: bare number -> full SIP URI
 #include "app_music.h"
 #include "music_player.h"   // Settings > Audio: while music plays, the call levels live in its stash
+#include "wifi_diag.h"     // wifiReasonName: Settings > WiFi status
 #include "kosync_sync.h"   // kosyncWindowClose: the WiFi settings screens end any sync window
 #include "app_gbc_xfer.h"  // xferStop: ...and any headless uploader's hotspot
 extern volatile bool gGbcActive;   // WiPhone.ino: the emulator owns the screen and the audio device
@@ -2587,6 +2588,9 @@ void GUI::enterApp(ActionID_t app) {
 #endif
   case GUI_APP_WIFI_AUTOSWITCH:
     runningApp = new WifiAutoSwitchApp(*screen, state, header, footer);
+    break;
+  case GUI_APP_WIFI_STATUS:
+    runningApp = new WifiStatusApp(*screen, state, header, footer);
     break;
   case GUI_APP_MUTE:
     runningApp = new MuteApp(audio, *screen, state, header, footer);
@@ -6482,6 +6486,184 @@ void CallApp::redrawScreen(bool redrawAll) {
   screenInited = true;
 }
 
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - -  WiFi status  - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+static const uint16_t WIFI_RED   = 0xC000;     // dark enough to read on white
+static const uint16_t WIFI_GREEN = 0x0480;
+
+static uint16_t wifiStatusColor(const WifiLinkInfo& s) {
+  switch (s.state) {
+  case WLS_CONNECTED:  return WIFI_GREEN;
+  case WLS_FAILED:     return WIFI_RED;
+  case WLS_CONNECTING:
+  case WLS_GETTING_IP: return WP_ACCENT_1;
+  default:             return WP_COLOR_0;
+  }
+}
+
+/* One line for what is happening and one for what to do about it. `withName`: put the network's
+ * name in the first line, for a screen that does not show it elsewhere. */
+static void wifiStatusWords(const WifiLinkInfo& s, char* line, size_t lineN, char* hint, size_t hintN,
+                            bool withName) {
+  const char* what = s.state == WLS_FAILED ? wifiFailTitle(s.code, s.enterprise) : wifiStateTitle(s.state);
+  const char* ssid = wifiState.ssid();
+  const bool aboutNetwork = s.state == WLS_FAILED || s.state == WLS_CONNECTING ||
+                            s.state == WLS_GETTING_IP || s.state == WLS_CONNECTED;
+  if (withName && aboutNetwork && ssid != NULL && ssid[0]) {
+    snprintf(line, lineN, "%s: %s", ssid, what);
+  } else {
+    strlcpy(line, what, lineN);
+  }
+  switch (s.state) {
+  case WLS_FAILED:
+    strlcpy(hint, wifiFailHint(s.code, s.enterprise), hintN);
+    break;
+  case WLS_CONNECTING:
+    if (s.loginRunning) {
+      snprintf(hint, hintN, "Logging in, signal %d dBm", (int)s.rssi);
+    } else if (s.code) {
+      snprintf(hint, hintN, "Last try: %s", wifiFailTitle(s.code, s.enterprise));
+    } else {
+      strlcpy(hint, s.enterprise ? "Searching and logging in" : "Searching and joining", hintN);
+    }
+    break;
+  case WLS_GETTING_IP:
+    strlcpy(hint, "Login accepted", hintN);
+    break;
+  case WLS_CONNECTED: {
+    const IPAddress ip = WiFi.localIP();
+    snprintf(hint, hintN, "%d.%d.%d.%d, %d dBm", ip[0], ip[1], ip[2], ip[3], (int)s.rssi);
+    break;
+  }
+  case WLS_OFF:
+    strlcpy(hint, "Turn it on in Settings > WiFi", hintN);
+    break;
+  case WLS_USER_OFF:
+    strlcpy(hint, "Connect in Edit current network", hintN);
+    break;
+  case WLS_PAUSED:
+    strlcpy(hint, "A game or hotspot uses the radio", hintN);
+    break;
+  case WLS_NO_NETWORK:
+    strlcpy(hint, "See Scan WiFi networks", hintN);
+    break;
+  case WLS_IDLE:
+  default:
+    strlcpy(hint, wifiState.doReconnect() ? "Will try again by itself" : "Waiting for you to connect", hintN);
+    break;
+  }
+}
+
+WifiStatusApp::WifiStatusApp(LCD& lcd, ControlState& state, HeaderWidget* header, FooterWidget* footer)
+  : WindowedApp(lcd, state, header, footer), canJoin(false) {
+  log_d("WifiStatusApp");
+  header->setTitle("WiFi status");
+
+  clearRect = new RectWidget(0, header->height(), lcd.width(), lcd.height() - header->height() - footer->height(), WP_COLOR_1);
+
+  uint16_t yOff = header->height() + 6;
+  titleLabel = new LabelWidget(0, yOff, lcd.width(), 30, "", WP_COLOR_0, WP_COLOR_1, fonts[AKROBAT_EXTRABOLD_22], LabelWidget::LEFT_TO_RIGHT, 8);
+  yOff += titleLabel->height();
+  hintLabel = new LabelWidget(0, yOff, lcd.width(), 25, "", WP_COLOR_0, WP_COLOR_1, fonts[AKROBAT_BOLD_18], LabelWidget::LEFT_TO_RIGHT, 8);
+  yOff += hintLabel->height() + 8;
+
+  static const char* const rowNames[N_ROWS] = { "Network:", "Security:", "Signal:", "Address:", "Failures:", "Reason:" };
+  for (int i = 0; i < N_ROWS; i++) {
+    names[i] = new LabelWidget(0, yOff, 74, 25, rowNames[i], WP_ACCENT_1, WP_COLOR_1, fonts[AKROBAT_BOLD_18], LabelWidget::RIGHT_TO_LEFT, 6);
+    values[i] = new LabelWidget(74, yOff, lcd.width() - 74, 25, "", WP_COLOR_0, WP_COLOR_1,
+                                fonts[i == N_ROWS - 1 ? AKROBAT_BOLD_16 : AKROBAT_BOLD_18], LabelWidget::LEFT_TO_RIGHT, 2);
+    yOff += 25;
+  }
+
+  controlState.msAppTimerEventLast = millis();
+  controlState.msAppTimerEventPeriod = 1000;      // signal and failure count; state changes come at once
+  update();
+  screenInited = false;
+}
+
+WifiStatusApp::~WifiStatusApp() {
+  log_d("destroy WifiStatusApp");
+  controlState.msAppTimerEventPeriod = 0;
+  delete clearRect;
+  delete titleLabel;
+  delete hintLabel;
+  for (int i = 0; i < N_ROWS; i++) {
+    delete names[i];
+    delete values[i];
+  }
+}
+
+void WifiStatusApp::update() {
+  const WifiLinkInfo s = wifiState.linkStatus();
+  char line[80], hint[64];
+  wifiStatusWords(s, line, sizeof(line), hint, sizeof(hint), false);
+  titleLabel->setText(line);
+  titleLabel->setColors(wifiStatusColor(s), WP_COLOR_1);
+  hintLabel->setText(hint);
+
+  const char* ssid = wifiState.ssid() != NULL ? wifiState.ssid() : wifiState.prefSsid();
+  values[0]->setText(ssid != NULL ? ssid : "-");
+  values[1]->setText(wifiState.ssid() == NULL ? "-" : s.enterprise ? "WPA3 Enterprise" : "Password");
+  if (s.rssi != 0) {
+    snprintf(line, sizeof(line), "%d dBm%s%s", (int)s.rssi, s.rssi <= -75 ? " weak" : "",
+             s.state == WLS_FAILED ? " (last)" : "");
+  } else {
+    strlcpy(line, "-", sizeof(line));
+  }
+  values[2]->setText(line);
+  if (s.state == WLS_CONNECTED) {
+    const IPAddress ip = WiFi.localIP();
+    snprintf(line, sizeof(line), "%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
+  } else {
+    strlcpy(line, "-", sizeof(line));
+  }
+  values[3]->setText(line);
+  snprintf(line, sizeof(line), "%lu", (unsigned long)s.fails);
+  values[4]->setText(line);
+  // The driver's own number and name: what to look up, or to pass on, when the words do not help.
+  if (s.code != 0 && s.code < 256) {
+    snprintf(line, sizeof(line), "%u %s", s.code, wifiReasonName(s.code));
+  } else {
+    strlcpy(line, "-", sizeof(line));
+  }
+  values[5]->setText(line);
+
+  canJoin = wifiState.stationAllowed() && (s.state == WLS_FAILED || s.state == WLS_IDLE);
+  footer->setButtons(canJoin ? "Connect" : NULL, "Back");
+}
+
+appEventResult WifiStatusApp::processEvent(EventType event) {
+  if (LOGIC_BUTTON_BACK(event)) {
+    return EXIT_APP;
+  }
+  if (LOGIC_BUTTON_OK(event) && canJoin) {
+    wifiState.joinNow();
+    update();
+    return REDRAW_ALL;
+  }
+  if (event == APP_TIMER_EVENT || event == WIFI_ICON_UPDATE_EVENT) {
+    const bool could = canJoin;
+    update();
+    return could != canJoin ? REDRAW_ALL : REDRAW_SCREEN;      // the footer's Connect comes and goes
+  }
+  return DO_NOTHING;
+}
+
+void WifiStatusApp::redrawScreen(bool redrawAll) {
+  if (!screenInited || redrawAll) {
+    ((GUIWidget*) clearRect)->redraw(lcd);
+    for (int i = 0; i < N_ROWS; i++) {
+      ((GUIWidget*) names[i])->redraw(lcd);
+    }
+  }
+  ((GUIWidget*) titleLabel)->redraw(lcd);
+  ((GUIWidget*) hintLabel)->redraw(lcd);
+  for (int i = 0; i < N_ROWS; i++) {
+    ((GUIWidget*) values[i])->redraw(lcd);
+  }
+  screenInited = true;
+}
+
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - -  WifiAutoSwitch app  - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 WifiAutoSwitchApp::WifiAutoSwitchApp(LCD& lcd, ControlState& state, HeaderWidget* header, FooterWidget* footer)
@@ -6841,7 +7023,39 @@ EditNetworkApp::EditNetworkApp(LCD& lcd, ControlState& state, const char* SSID, 
 
   lastWifiOnOff = wifiOnOff->getValue();
   setFocus(ssidInput);
+
+  const uint16_t statusY = lcd.height() - footer->height() - 2*24;
+  statusLabel = new LabelWidget(0, statusY, lcd.width(), 24, "", WP_COLOR_0, WP_COLOR_1,
+                                fonts[AKROBAT_BOLD_18], LabelWidget::LEFT_TO_RIGHT, 8);
+  statusHint = new LabelWidget(0, statusY + 24, lcd.width(), 24, "", WP_COLOR_0, WP_COLOR_1,
+                               fonts[AKROBAT_BOLD_16], LabelWidget::LEFT_TO_RIGHT, 8);
+  updateStatus();
   screenInited = false;
+}
+
+/* The two status lines and the Connect/Disconnect button follow the connection. */
+void EditNetworkApp::updateStatus() {
+  const WifiLinkInfo s = wifiState.linkStatus();
+  const char* ssid = wifiState.ssid();
+  const bool isThis = ssid != NULL && ssidInput->getText() != NULL && !strcmp(ssid, ssidInput->getText());
+  const bool nowConnected = isThis && s.state == WLS_CONNECTED;
+  if (nowConnected != connectedNetwork || s.state != WLS_CONNECTING) {
+    connectedNetwork = nowConnected;
+    if (connectionButton != NULL) {
+      connectionButton->setText(connectedNetwork ? "Disconnect" : "Connect");
+    }
+  }
+  if (statusNote != NULL) {
+    statusLabel->setText(statusNote);
+    statusLabel->setColors(WIFI_RED, WP_COLOR_1);
+    statusHint->setText(statusNoteHint);
+    return;
+  }
+  char line[80], hint[64];
+  wifiStatusWords(s, line, sizeof(line), hint, sizeof(hint), true);
+  statusLabel->setText(line);
+  statusLabel->setColors(wifiStatusColor(s), WP_COLOR_1);
+  statusHint->setText(hint);
 }
 
 EditNetworkApp::~EditNetworkApp() {
@@ -6850,6 +7064,8 @@ EditNetworkApp::~EditNetworkApp() {
   ini.backup();
 
   delete clearRect;
+  delete statusLabel;
+  delete statusHint;
   delete ssidLabel;
   delete ssidInput;
   delete passLabel;
@@ -6936,6 +7152,14 @@ appEventResult EditNetworkApp::processEvent(EventType event) {
 
   FocusableWidget* focusedWidget = getFocused();
 
+  if (event == WIFI_ICON_UPDATE_EVENT) {
+    updateStatus();                     // the join started below reports here
+    return REDRAW_SCREEN;
+  }
+  if (IS_KEYBOARD(event)) {
+    setNote(NULL, NULL);
+  }
+
   if (event == WIPHONE_KEY_DOWN || event == WIPHONE_KEY_UP) {
 
     // Change focus
@@ -6955,6 +7179,7 @@ appEventResult EditNetworkApp::processEvent(EventType event) {
      * a reboot with the network Disconnected, for one (wifiSsidDyn is only set by a join or a
      * save) — so one OK on Save from there was enough. Nothing is written; the screen stays. */
     log_e("WIFI: Save refused - the SSID is blank (type the network's name first)");
+    setNote("Not saved: no SSID", "Type the network's name first");
 
   } else if (LOGIC_BUTTON_OK(event) && focusedWidget == saveButton &&
              securityType->getValue() == 1 &&
@@ -6965,6 +7190,8 @@ appEventResult EditNetworkApp::processEvent(EventType event) {
               enterpriseCa->getValue() != 0 || !enterpriseServerInput->getText()[0])) {
     log_e("WIFI: Enterprise profile needs TTLS/PAP, identity, password, blank anonymous ID, "
           "ISRG Root X1 and a server name");
+    setNote("Not saved: login incomplete", enterpriseAnonymousInput->getText()[0]
+            ? "Anon ID must be empty" : "Needs identity, password, server");
 
   } else if (!enterprisePage && event == WIPHONE_KEY_SELECT && focusedWidget == securityType &&
              securityType->getValue() == 1) {
@@ -7116,30 +7343,18 @@ appEventResult EditNetworkApp::processEvent(EventType event) {
           log_d("set as preferred network");
         }
 
-        // Wait for result
-        // TODO: move actual connecting elsewhere
-        log_d("waiting for connectionEvent");
-        for (uint8_t j=0; j<50 && !wifiState.isConnectionEvent(); j++) {
-          delay(100);
-        }
-
-        // Quit or stay
-        if (wifiState.isConnectionEvent()) {
-          log_d("connection event happened");
-          delay(100);
-          quit = true;
-        } else {
-          log_d("connection timeout");
-
-          // Restore button appearance (NULL-checked: see "Connecting" above)
-          if (connectionButton != NULL) {
-            connectionButton->setText("Connect");
-          }
-          //((GUIWidget*) connectionButton)->redraw(lcd);       // Works, but doesn't separate event processing from redrawing well
-        }
+        /* Stay here: the status lines follow the join (updateStatus, on WIFI_ICON_UPDATE_EVENT).
+         * This used to block for the first connection event and then leave the screen - and that
+         * event was usually the DISCONNECT that opens every join, so a failed join closed the
+         * screen exactly like a successful one. */
 
       } else {
         log_d("could not connect: %s", ssidInput->getText());
+        if (wifiStationBlockedBy() != NULL) {
+          setNote("Not started", "A game or hotspot uses the radio");
+        } else if (ini.query("s", ssidInput->getText()) < 0) {
+          setNote("Not started", "Save this network first");
+        }                               // else: a refused profile, which the status itself reports
       }
     }
 
@@ -7193,6 +7408,9 @@ appEventResult EditNetworkApp::processEvent(EventType event) {
     }
   }
 
+  if (!quit) {
+    updateStatus();
+  }
   return quit ? EXIT_APP : REDRAW_ALL;
 }
 
@@ -7240,6 +7458,8 @@ void EditNetworkApp::redrawScreen(bool redrawAll) {
     if (wifiOnOff != NULL) {
       ((GUIWidget*) wifiOnOff)->redraw(lcd);
     }
+    ((GUIWidget*) statusLabel)->redraw(lcd);
+    ((GUIWidget*) statusHint)->redraw(lcd);
   }
   
   screenInited = true;
@@ -14158,7 +14378,38 @@ uint16_t GUI::drawWifiIcon(TFT_eSPI &lcd, ControlState &controlState, uint16_t x
     lcd.drawImage(icon, iconSize, x, y);
     return 17;    // TODO: hardcoded width
   }
-  return 0;
+
+  /* Not connected: the fan with a mark on it. Nothing at all used to be drawn here, so off,
+   * connecting and failed looked the same.
+   *   slash = off, disconnected by the owner, or lent to a game or hotspot
+   *   dots  = connecting
+   *   cross = failed, or not connected */
+  switch (wifiState.linkStatus().state) {
+  case WLS_OFF:
+  case WLS_USER_OFF:
+  case WLS_PAUSED:
+    lcd.drawImage(icon_wifi_w_3, sizeof(icon_wifi_w_3), x, y);
+    for (int i = -2; i <= 2; i++) {          // a white stroke with a black edge
+      lcd.drawLine(x + 2 + i, y + 15, x + 14 + i, y + 1, (i == -2 || i == 2) ? BLACK : WHITE);
+    }
+    break;
+  case WLS_CONNECTED:            // it connected between the two questions: the next event redraws
+  case WLS_CONNECTING:
+  case WLS_GETTING_IP:
+    for (int i = 0; i < 3; i++) {
+      lcd.fillRect(x + 1 + i*6, y + 7, 4, 4, TFT_YELLOW);
+    }
+    break;
+  default:
+    lcd.drawImage(icon_wifi_w_3, sizeof(icon_wifi_w_3), x, y);
+    lcd.fillRect(x + 7, y + 7, 10, 10, BLACK);
+    for (int i = 0; i < 2; i++) {
+      lcd.drawLine(x + 8 + i, y + 8, x + 15 + i, y + 15, TFT_RED);
+      lcd.drawLine(x + 8 + i, y + 15, x + 15 + i, y + 8, TFT_RED);
+    }
+    break;
+  }
+  return 17;
 }
 
 uint16_t GUI::drawSipIcon(TFT_eSPI &lcd, ControlState &controlState, uint16_t x, uint16_t y) {

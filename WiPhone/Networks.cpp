@@ -53,6 +53,7 @@ MDNSResponder mdnsResponder;
 Networks wifiState;
 
 static bool s_enterpriseConfigured = false;
+static bool s_enterpriseRefused = false;   // the last start failed on the profile, not in the driver
 
 static void wifiClearEnterpriseConfig(bool force = false) {
   if (force || s_enterpriseConfigured) {
@@ -71,6 +72,7 @@ static bool wifiStartEnterprise(const char* ssid, const char* password,
   /* The SDK has no anonymous-identity setter. Blank is the supplicant default and the required
    * 40C3 value; reject a nonblank value instead of silently ignoring it. Only the supported,
    * certificate-validated profile is accepted. */
+  s_enterpriseRefused = true;
   if (!ssid || !ssid[0] || strlen(ssid) > 32 || !password || !password[0] || strlen(password) > 64 ||
       !profile.eapMethod || strcmp(profile.eapMethod, "TTLS") ||
       !profile.innerAuth || strcmp(profile.innerAuth, "PAP") ||
@@ -81,6 +83,8 @@ static bool wifiStartEnterprise(const char* ssid, const char* password,
     log_e("WIFI enterprise profile refused: unsupported or incomplete secure settings");
     return false;
   }
+
+  s_enterpriseRefused = false;
 
   // The driver refuses a new config while an attempt runs, such as the core's retry at boot.
   const bool staUp = WiFi.STA.begin(false);
@@ -156,11 +160,63 @@ static bool wifiStartEnterprise(const char* ssid, const char* password,
   }
   if (err != ESP_OK) {
     wifiClearEnterpriseConfig(true);
+    noteWifiOwnDisconnect();
     WiFi.disconnect(false);
     log_e("WIFI enterprise %s failed: %s", failedAt, esp_err_to_name(err));
     return false;
   }
   return true;
+}
+
+/* ── WHAT THE LAST JOIN CAME TO, FOR THE SCREEN (wifi_status.h) ─────────────────────────────────
+ * The event task writes the s_ev* group, the loop the s_join* group: one writer per field, as in
+ * wifi_diag.h. The loop never clears an event-task field; it remembers the counts it has seen. */
+static volatile uint32_t s_evUps = 0;          // GOT_IPs
+static volatile uint32_t s_evFails = 0;        // disconnects that were not our own
+static volatile uint32_t s_evFailUps = 0;      // s_evUps at the last failure: a later GOT_IP retires it
+static volatile uint8_t  s_evFailReason = 0;
+static volatile int8_t   s_evFailRssi = 0;
+static volatile uint32_t s_evFailMs = 0;       // when s_evFailReason was set
+static char     s_joinSsid[33] = "";
+static volatile uint32_t s_ownDiscMs = 0;      // the loop's last own disconnect (the event task reads it)
+static bool     s_joinPending = false;         // begun, and not cancelled by us
+static uint32_t s_joinMs = 0;
+static uint32_t s_joinUps = 0;                 // s_evUps when it began
+static uint32_t s_joinFails = 0;               // s_evFails when it began
+static volatile uint32_t s_failsBase = 0;               // s_evFails when this network was chosen
+static uint32_t s_failsUps = 0;                // s_evUps the base belongs to
+static bool     s_joinSawAp = false;           // an 802.1X login ran during this join
+static unsigned s_silentCode = 0;              // the previous join ended without any event: how
+static uint32_t s_silentAtFails = 0;           // s_evFails then: a later event is newer news
+static uint32_t s_silentFails = 0;             // how many did, on this network
+static unsigned s_joinSetupFail = 0;           // WIFI_FAIL_SETUP/_START: nothing was sent
+
+void noteWifiOwnDisconnect() {
+  s_ownDiscMs = millis() | 1u;                 // 0 = never
+}
+
+/* A join begins (`ssid` NULL: on the network the driver already holds). */
+static void wifiStatusJoinBegan(const char* ssid) {
+  if (ssid && strncmp(s_joinSsid, ssid, sizeof(s_joinSsid) - 1)) {
+    strlcpy(s_joinSsid, ssid, sizeof(s_joinSsid));
+    s_failsBase = s_evFails;                   // another network's failure is not this one's
+    s_failsUps = s_evUps;
+    s_silentCode = 0;
+    s_silentFails = 0;
+  } else if (s_joinPending && s_joinUps == s_evUps && s_joinFails == s_evFails &&
+             wifiJoinAgeMs(millis(), s_joinMs) >= WIFI_JOIN_YOUNG_MS) {
+    // The loop's retry replaces a join that never got an answer: that was a failure too.
+    s_silentCode = s_joinSawAp ? WIFI_FAIL_LOGIN : WIFI_FAIL_NO_ANSWER;
+    s_silentAtFails = s_evFails;
+    s_silentFails++;
+  }
+  s_joinMs = millis();
+  noteWifiOwnDisconnect();                     // every join opens with one
+  s_joinSawAp = false;
+  s_joinUps = s_evUps;
+  s_joinFails = s_evFails;
+  s_joinSetupFail = 0;
+  s_joinPending = true;
 }
 
 /* millis() of the last moment the station was known to be UP: its GOT_IP, and a DISCONNECTED
@@ -186,6 +242,7 @@ void processWiFiEvent(arduino_event_t* ev) {
   switch(ev->event_id) {
   case ARDUINO_EVENT_WIFI_STA_GOT_IP:
     s_msLastLinkUp = millis() | 1u;   // 0 = never
+    s_evUps = s_evUps + 1;
     /* 🛑 TWO WRITE-ONLY SOCKETS USED TO BE OPENED HERE, AND THEY COULD KILL THE PHONE.
      *
      * `udp.begin(localUdpPort)` and `udpRtcp.begin(localUdpPort+1)` each cost a
@@ -207,18 +264,41 @@ void processWiFiEvent(arduino_event_t* ev) {
     //When connected set
     log_d("connected! IP address: %s", WiFi.localIP().toString().c_str());
     break;
-  case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+  case ARDUINO_EVENT_WIFI_STA_DISCONNECTED: {
     /* The reason, and the AP it concerns. By the time this runs the core has ALREADY acted on
      * it (WiFiGeneric.cpp:390-410 runs before the callback list): status set from the reason,
      * and for AUTH_EXPIRE or any reason >= 200 but AUTH_FAIL, `WiFi.disconnect(); WiFi.begin();`
      * — the capless auto-reconnect. wifiCoreRejoinsAfter() mirrors that predicate. */
     s_wd.onDisconnect(ms, ev->event_info.wifi_sta_disconnected.reason,
                       ev->event_info.wifi_sta_disconnected.bssid);
+    /* Not failures: our own disconnects (every join opens with one, the loop's quiesce ends with
+     * one), and roaming. The driver reports ours as ASSOC_LEAVE with a link up, STA_LEAVING with
+     * none, and AUTH_LEAVE during a login - which an AP also sends to refuse one, so that reason
+     * is ours only right after we asked. */
+    const uint8_t  why = ev->event_info.wifi_sta_disconnected.reason;
+    const uint32_t own = s_ownDiscMs;
+    if (why != WIFI_REASON_ASSOC_LEAVE && why != WIFI_REASON_STA_LEAVING && why != WIFI_REASON_ROAMING &&
+        !(why == WIFI_REASON_AUTH_LEAVE && own != 0 && (uint32_t)(ms - own) < 1000u)) {
+      const int8_t rssi = ev->event_info.wifi_sta_disconnected.rssi;
+      /* The core rescans within seconds of a failed login, and on a weak link that scan often hears
+       * nothing. "Network not found" must not hide why the login itself failed a moment ago. */
+      const bool hides = why == WIFI_REASON_NO_AP_FOUND && s_evFails != s_failsBase &&
+                         s_evFailUps == s_evUps && s_evFailReason != WIFI_REASON_NO_AP_FOUND &&
+                         (uint32_t)(ms - s_evFailMs) < 60000u;
+      if (!hides) {
+        s_evFailReason = why;
+        s_evFailRssi = rssi <= -128 ? 0 : rssi;    // -128: the driver has no reading
+        s_evFailMs = ms;
+      }
+      s_evFailUps = s_evUps;
+      s_evFails = s_evFails + 1;
+    }
     if (wifiState.isConnected()) {
       s_msLastLinkUp = ms | 1u;         // up until just now: the core's auto-reconnect follows
     }
     wifiState.setConnected(false, true);
     break;
+  }
   case ARDUINO_EVENT_WIFI_STA_CONNECTED:
     s_wd.onConnect(ms, ev->event_info.wifi_sta_connected.bssid,
                    ev->event_info.wifi_sta_connected.channel);
@@ -270,6 +350,7 @@ bool wifiLoginPending(uint32_t now) {
 
 void noteWifiJoinStarted() {
   s_msLastConnectAttempt = millis();
+  wifiStatusJoinBegan(NULL);
 }
 
 /* The core's auto-reconnect: armed by the owner's policy, held off by the scopes that take the
@@ -606,6 +687,69 @@ void Networks::diagTick(uint32_t now) {
   }
 }
 
+WifiLinkInfo Networks::linkStatus(void) {
+  const uint32_t now = millis();
+  WifiLinkInfo r;
+  memset(&r, 0, sizeof(r));
+  r.enterprise = _wifiEnterprise;
+
+  const uint32_t ups = s_evUps, fails = s_evFails;
+  if (s_failsUps != ups) {
+    s_silentCode = 0;
+    s_silentFails = 0;
+    s_failsUps = ups;                 // connected since: earlier failures are settled...
+    s_failsBase = fails - ((fails != 0 && s_evFailUps == ups) ? 1 : 0);   // ...but not a later drop
+  }
+  const bool failValid = fails != s_failsBase && s_evFailUps == ups;
+
+  WifiStatusIn in;
+  in.radioOff = _radioOff;
+  in.userDisabled = _userDisabled;
+  in.blocked = wifiStationBlockedBy() != NULL;
+  in.hasNetwork = wifiSsidDyn != NULL || prefSsidDyn != NULL;
+  // Both, as the header icon always asked: a stopped radio can leave `connected` set.
+  in.connected = connected && WiFi.status() == WL_CONNECTED;
+  in.linked = s_wd.linked();
+  in.linkedForMs = wifiJoinAgeMs(now, s_wd.linkMs());
+  in.joinOpen = s_joinPending && s_joinUps == ups;
+  in.joinAgeMs = wifiJoinAgeMs(now, s_msLastConnectAttempt);
+  in.failedSinceJoin = fails != s_joinFails;
+  in.failCode = s_joinSetupFail ? s_joinSetupFail : failValid ? s_evFailReason : 0;
+
+  in.loginRunning = wifiLoginPending(now);
+  if (in.loginRunning) {
+    s_joinSawAp = true;
+  }
+  in.sawAp = s_joinSawAp;
+  if (!s_joinSetupFail && s_silentCode && ups == s_joinUps && s_silentAtFails == fails) {   // newer than any event
+    in.failCode = s_silentCode;
+  }
+
+  const WifiVerdict v = wifiStatusDecide(in);
+  r.state = v.state;
+  r.code = v.code;
+  r.fails = (failValid ? fails - s_failsBase : 0) + s_silentFails;
+  if (v.state == WLS_CONNECTED) {
+    r.rssi = (int8_t)WiFi.RSSI();
+  } else if (v.state == WLS_CONNECTING && in.loginRunning) {
+    wifi_ap_record_t ap;
+    r.loginRunning = true;
+    r.rssi = esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+  } else if (v.code && v.code < 256) {
+    r.rssi = s_evFailRssi;
+  }
+  return r;
+}
+
+bool Networks::joinNow(void) {
+  if (wifiSsidDyn == NULL || !wifiSsidDyn[0]) {
+    return connectToPreferred();
+  }
+  char ssid[64];
+  strlcpy(ssid, wifiSsidDyn, sizeof(ssid));   // connectTo() frees wifiSsidDyn before it reads its argument
+  return connectTo(ssid);
+}
+
 /* `wifi` / `wifi why` over the cable: everything above in one screen, plus the driver's own view.
  * LOOP TASK (the serial console). Reads s_wd without draining it. */
 void Networks::diagPrint(void (*out)(const char*)) {
@@ -626,6 +770,15 @@ void Networks::diagPrint(void (*out)(const char*)) {
              (int)wifiStationWanted(), (int)stationAllowed(), by ? by : "nobody",
              s_restoreWho ? s_restoreWho : "-", s_restoreWho ? wifiRestoreName(s_restoreWhat) : "-",
              s_restoreWho ? (long)((uint32_t)(now - s_restoreMs) / 1000) : -1L);
+    out(l);
+  }
+
+  {
+    const WifiLinkInfo s = linkStatus();
+    snprintf(l, sizeof(l), "  screen says: %s%s%s (code %u %s, %lu failure(s), rssi=%d)",
+             wifiStateTitle(s.state), s.state == WLS_FAILED ? ": " : "",
+             s.state == WLS_FAILED ? wifiFailTitle(s.code, s.enterprise) : "", s.code,
+             s.code && s.code < 256 ? wifiReasonName(s.code) : "-", (unsigned long)s.fails, (int)s.rssi);
     out(l);
   }
 
@@ -747,6 +900,7 @@ bool connectToWiFi(const char* ssid, const char* pwd, const WifiEnterpriseProfil
   }
 
   s_msLastConnectAttempt = millis();   // every join path stamps this — see Networks.h
+  wifiStatusJoinBegan(ssid);
   /* A deliberate join re-arms the core's auto-reconnect that disable() disarmed (R1): from here a
    * NO_AP_FOUND is retried by the core as it always was. Held scopes (a game, a hotspot) still win,
    * though the refusal above means none is live here. */
@@ -824,6 +978,8 @@ bool connectToWiFi(const char* ssid, const char* pwd, const WifiEnterpriseProfil
   }
   const uint32_t _wtBegin = millis();
   if (!started) {
+    s_joinPending = false;
+    s_joinSetupFail = s_enterpriseRefused ? WIFI_FAIL_SETUP : WIFI_FAIL_START;   // the screen says so: nothing was sent, no event will come
     return false;
   }
   if (_wtBegin - _wt0 > 150) {
@@ -1026,9 +1182,12 @@ void Networks::init() {
 // ===================================================== NETWORK CONNECTIONS =====================================================
 
 void Networks::disconnect() {
+  noteWifiOwnDisconnect();
   WiFi.disconnect(true, true);  // wifioff = true, eraseap = true (erasing might be needed when using Arduino-ESP32 ver. >= 1.0.3)
   connected = false;
   reconnect = false;
+  s_joinPending = false;        // cancelled, not failed
+  s_joinSetupFail = 0;          // Edit > Save comes through here: the settings may be good now
 }
 
 /*
@@ -1234,6 +1393,7 @@ bool Networks::connectToPreferred(void) {
  * next auto-switch scan due immediately, so the cure is followed by the look-around
  * that uses it. Does NOT touch `reconnect`, does NOT eraseap. */
 void Networks::bounceRadio(void) {
+  noteWifiOwnDisconnect();
   WiFi.disconnect();            // event → connected=false while the radio can still say so
   delay(400);
   connected = false;
@@ -1714,6 +1874,7 @@ void Networks::autoSwitchTick(bool screenOn) {
         }
         _dryScans = 0;
         _dryBounced = true;             // this spell had its bounce: cadence re-eases
+        noteWifiOwnDisconnect();
         WiFi.disconnect(true /*radio OFF; the scan start turns it back on*/);
       } else {
         // The Arduino WiFi driver auto-reconnects on "AP not found", so with the
@@ -1721,6 +1882,7 @@ void Networks::autoSwitchTick(bool screenOn) {
         // starts get rejected — the auto-switcher looked completely dead. A plain
         // disconnect stops that cycle (its disconnect reason is one the driver
         // does NOT auto-reconnect from) and frees the radio to scan.
+        noteWifiOwnDisconnect();
         WiFi.disconnect();
       }
       return;                           // give the driver a tick to settle; start next pass

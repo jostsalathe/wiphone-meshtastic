@@ -4284,6 +4284,7 @@ void loop() {
           s_wifiQuiesceAtMs = now + 1000u;       // ask again: it ends, or runs into its limit
         } else {
           s_wifiQuiesceAtMs = 0;
+          noteWifiOwnDisconnect();
           TIME_STEP("WiFi.disconnect(quiesce)", WiFi.disconnect());
           log_e("[wifi] eased retry: radio quiesced until the next attempt");
         }
@@ -4529,6 +4530,23 @@ void loop() {
         gbcSaveForPowerOff();
         powerOff();
         redrawWhat |= gui.processEvent(now, POWER_OFF_EVENT);
+      }
+    }
+
+    /* Tell the screen when WiFi connects, fails or drops. The RSSI check below cannot: it compares
+     * signal LEVELS, and "not associated" (0 dBm) counts as the strongest one, so a drop from a
+     * strong signal left the old icon up until the next minute's redraw. */
+    {
+      static uint32_t s_msWifiState = 0;
+      static uint32_t s_wifiShown = 0xFFFFFFFFu;
+      if (elapsedMillis(now, s_msWifiState, 250)) {
+        s_msWifiState = now;
+        const WifiLinkInfo ws = wifiState.linkStatus();
+        const uint32_t shown = ((uint32_t)ws.state << 24) | ((uint32_t)ws.loginRunning << 23) | ws.code;
+        if (shown != s_wifiShown) {
+          s_wifiShown = shown;
+          redrawWhat |= gui.processEvent(now, WIFI_ICON_UPDATE_EVENT);
+        }
       }
     }
 

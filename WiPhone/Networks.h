@@ -23,6 +23,7 @@ governing permissions and limitations under the License.
 #include "src/ping/ping.h"
 #include <ESPmDNS.h>
 #include "wifi_policy.h"   // WIFI_AR_HOLD_*, wifiRetryMayBegin: the pure half of the rules below
+#include "wifi_status.h"   // WifiLinkState and its words: what the screen says about WiFi
 
 #ifdef WIPHONE_PRODUCTION
 #define WIFI_DEBUG(fmt, ...)
@@ -78,6 +79,7 @@ const char* wifiStationBlockedBy();
  * in the same pass is AHEAD of it, and a plain `now - stamp` calls that ~49 days old. */
 uint32_t lastWifiConnectAttemptMs();
 bool     wifiLoginPending(uint32_t now);   // an Enterprise login is running: do not disconnect it
+void     noteWifiOwnDisconnect();          // before a WiFi.disconnect() of ours: its event is no failure
 void     noteWifiJoinStarted();       // a join begun outside connectToWiFi() (a bare WiFi.begin())
 
 /* ── THE CORE'S AUTO-RECONNECT, HELD OFF FOR A SCOPE (0.9.79 review R1; wifi_policy.h) ──────
@@ -105,6 +107,16 @@ void    wifiDiagNoteRssi(int rssi, uint32_t ms);
 /* " wdis=<disconnects>/<last reason> cr=<core rejoins> ssf=<refused-start runs>/<last err hex>"
  * for the HEALTH line. */
 int     wifiDiagHealth(char* out, size_t cap);
+
+/* What the screen shows about WiFi (GUI: the header icon, Settings > WiFi status, Edit Network). */
+struct WifiLinkInfo {
+  WifiLinkState state;
+  unsigned      code;        // the failure shown, or the previous attempt's (wifi_status.h); 0 = none
+  uint32_t      fails;       // failures on this network since it was chosen or last connected
+  int8_t        rssi;        // CONNECTED: the signal now; or of the AP being logged in to; otherwise at the last failure; 0 = unknown
+  bool          enterprise;
+  bool          loginRunning;  // CONNECTING: an access point answered and the login is under way
+};
 
 // Class to save/load WiFi networks data from Flash
 class Networks {
@@ -173,6 +185,13 @@ public:
    * from the loop every pass; diagPrint() is the serial `wifi why` report. Both LOOP TASK. */
   void diagTick(uint32_t now);
   void diagPrint(void (*out)(const char*));
+
+  /* Connected, connecting or failed, and why, for the screen. Reads flags only: no card, no
+   * driver call beyond WiFi.RSSI() while connected. LOOP TASK. */
+  WifiLinkInfo linkStatus(void);
+  /* A join now, on the owner's request (Settings > WiFi status): the current network, else the
+   * preferred one. False = refused or nothing saved. Reads networks.ini. */
+  bool joinNow(void);
 
   /* Has this phone been off WiFi for long enough that it is plainly not a brief blip?
    *

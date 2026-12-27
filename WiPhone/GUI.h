@@ -673,6 +673,7 @@ typedef enum ActionID : uint16_t {
   GUI_APP_MUTE,         // ⚠ likewise: Settings > Mute all sounds (0.9.75)
   GUI_APP_ALMANAC,      // ⚠ likewise: the main screen's Almanac (0.9.80)
   GUI_APP_AI,           // ⚠ likewise: the main screen's AI (Gemini, 0.9.81)
+  GUI_APP_WIFI_STATUS,  // ⚠ likewise: Settings > WiFi status
 
 } ActionID_t;
 
@@ -2917,6 +2918,18 @@ protected:
   ButtonWidget* enterpriseBackButton = NULL;
   ButtonWidget* enterprisePresetButton = NULL;
 
+  /* Two lines under the form: what the connection is doing, or why Save/Connect did nothing.
+   * Joining does not leave the screen any more, so a failed one can say why. */
+  LabelWidget* statusLabel = NULL;
+  LabelWidget* statusHint = NULL;
+  const char* statusNote = NULL;        // a refused Save/Connect; string literals only
+  const char* statusNoteHint = NULL;
+  void updateStatus();
+  void setNote(const char* note, const char* hint) {
+    statusNote = note;
+    statusNoteHint = hint;
+  }
+
   void setEnterprisePage(bool show);
   void apply40C3Preset();
 
@@ -2925,6 +2938,33 @@ protected:
 
   bool knownNetwork;        // if yes -> show "Forget", "Connect/Disconnect"
   bool connectedNetwork;    // if yes -> show "Disconnect"
+};
+
+/* Settings > WiFi status: connected, connecting or failed, to which network, and why a join
+ * failed. Looking changes nothing (the scan screen drops the link to scan); OK starts a join when
+ * the phone is not connected. */
+class WifiStatusApp : public WindowedApp {
+public:
+  WifiStatusApp(LCD& disp, ControlState& state, HeaderWidget* header, FooterWidget* footer);
+  virtual ~WifiStatusApp();
+
+  ActionID_t getId() {
+    return GUI_APP_WIFI_STATUS;
+  };
+  appEventResult processEvent(EventType event);
+  void redrawScreen(bool redrawAll=false);
+
+protected:
+  static const int N_ROWS = 6;
+  RectWidget* clearRect;
+  LabelWidget* titleLabel;
+  LabelWidget* hintLabel;
+  LabelWidget* names[N_ROWS];
+  LabelWidget* values[N_ROWS];
+  bool canJoin;
+  bool screenInited;
+
+  void update();
 };
 
 // Settings -> WiFi auto-switch: a single ON/OFF toggle for the background
@@ -3212,7 +3252,7 @@ protected:
    * too FEW is silent — the tail zero-fills into entries with ID 0, parent 0 and a NULL
    * title, which then appear as children of the Clock menu. It was one short before Books was
    * added. enterMenu() now skips title-less rows so a miscount stays cosmetic. */
-  GUIMenuItem menu[50] PROGMEM = {  // increment size by one to add a new app
+  GUIMenuItem menu[51] PROGMEM = {  // increment size by one to add a new app
 
     // TODO: button names can be removed
 
@@ -3304,6 +3344,8 @@ protected:
      * alone. It leads the WiFi group deliberately: the three rows under it all assume a
      * radio that is on. */
     { 47, 5, "WiFi", "Select", "Back", GUI_ACTION_WIFI_TOGGLE },
+    // 54: 0-53 are taken. COUNT UP - never fill 8 or 25.
+    { 54, 5, "WiFi status", "", "", GUI_APP_WIFI_STATUS },
     { 12, 5, "Edit current network", "", "", GUI_APP_EDITWIFI },
     /* ⚠ 43, not 42. This row and "Music" both had ID 42, and findMenu() matches on ID ALONE
      * with no regard for `parent` and returns the FIRST hit — so Settings drew Music's icon

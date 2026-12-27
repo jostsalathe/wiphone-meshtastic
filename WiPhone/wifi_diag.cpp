@@ -33,6 +33,11 @@ const char* wifiReasonName(unsigned reason) {
   case 22:  return "INVALID_RSN_IE_CAP";
   case 23:  return "802_1X_AUTH_FAILED";
   case 24:  return "CIPHER_SUITE_REJECTED";
+  case 34:  return "MISSING_ACKS";              // 34-47: IDF 5.x, count bucket "other"
+  case 36:  return "STA_LEAVING";               // ...our own esp_wifi_disconnect() with no link up
+  case 39:  return "TIMEOUT";
+  case 46:  return "PEER_INITIATED";
+  case 47:  return "AP_INITIATED";
   case 200: return "BEACON_TIMEOUT";
   case 201: return "NO_AP_FOUND";
   case 202: return "AUTH_FAIL";
@@ -40,6 +45,13 @@ const char* wifiReasonName(unsigned reason) {
   case 204: return "HANDSHAKE_TIMEOUT";
   case 205: return "CONNECTION_FAIL";
   case 206: return "AP_TSF_RESET";
+  // IDF 5.x additions (they share the "other" count bucket)
+  case 207: return "ROAMING";
+  case 208: return "ASSOC_COMEBACK_TOO_LONG";
+  case 209: return "SA_QUERY_TIMEOUT";
+  case 210: return "NO_AP_COMPATIBLE_SECURITY";
+  case 211: return "NO_AP_IN_AUTHMODE_THRESHOLD";
+  case 212: return "NO_AP_IN_RSSI_THRESHOLD";
   default:  return "?";
   }
 }
