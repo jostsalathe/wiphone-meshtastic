@@ -355,7 +355,7 @@ CONTRACTS = [
              "its flag read begins after mode(AP) and leaves the hotspot AP+STA"),
     dict(id="R2-tx-cap", file="Networks.cpp", fn="wifiRestoreStation", kind="order",
          first=r"\bWiFi\s*\.\s*begin\s*\(", then=r"\bwifiCapTxPower\s*\(",
-         what="the restore's JOIN caps TX power (14 dBm) after its begin()",
+         what="the restore's JOIN caps TX power after its begin()",
          why="R2: the duplicate retry that re-applied the cap is gone"),
     dict(id="R2-restore-stamps", file="Networks.cpp", fn="wifiRestoreStation", kind="order",
          first=r"\bWiFi\s*\.\s*begin\s*\(", then=r"\bnoteWifiJoinStarted\s*\(",

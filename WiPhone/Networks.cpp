@@ -379,11 +379,14 @@ static void wifiAutoReconnectArm(bool armed) {
   wifiAutoReconnectApply();
 }
 
-/* 14 dBm, on every join this file starts: connectToWiFi()'s and wifiRestoreStation()'s JOIN (the
- * restore's bare begin() skipped it, and the duplicate retry R2 removed was what re-applied it). */
+/* 16.5 dBm, on every join this file starts: connectToWiFi()'s and wifiRestoreStation()'s JOIN (the
+ * restore's bare begin() skipped it, and the duplicate retry R2 removed was what re-applied it).
+ * The unit is 0.25 dBm. The limit in Germany is 20 dBm EIRP, antenna gain included, so stay below it:
+ * the antenna's gain is not known. `wifi why` prints the value the driver took. */
+#define WIFI_TX_POWER_QDBM 66
 static void wifiCapTxPower() {
   int rv = 0;
-  if ((rv = esp_wifi_set_max_tx_power(56)) != ESP_OK) {
+  if ((rv = esp_wifi_set_max_tx_power(WIFI_TX_POWER_QDBM)) != ESP_OK) {
     log_e("failed to limit transmit power: %d", rv);
   }
 }
@@ -809,6 +812,11 @@ void Networks::diagPrint(void (*out)(const char*)) {
              (unsigned)s_wd.linkChan());
   }
   out(l);
+  int8_t txq = 0;
+  if (esp_wifi_get_max_tx_power(&txq) == ESP_OK) {
+    snprintf(l, sizeof(l), "  transmit power limit: %d.%02d dBm", txq / 4, (txq % 4) * 25);
+    out(l);
+  }
 
   snprintf(l, sizeof(l), "  since boot: %lu disconnects (%lu answered by the core's own begin()), %lu joins; "
            "scan events %lu (%lu failed/aborted)",
@@ -988,7 +996,7 @@ bool connectToWiFi(const char* ssid, const char* pwd, const WifiEnterpriseProfil
           (unsigned)(_wtPre - _wtDisc));
   }
 
-  // Limit transmit power to 14 dBm
+  // Limit transmit power (WIFI_TX_POWER_QDBM)
   wifiCapTxPower();
 
   /* ── WiFi MODEM SLEEP ─────────────────────────────────────────────────────────────
