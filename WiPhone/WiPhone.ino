@@ -2053,7 +2053,10 @@ void setup() {
   wdtConfig.timeout_ms = 20000;
   wdtConfig.idle_core_mask = 0;
   wdtConfig.trigger_panic = false;
-  esp_task_wdt_init(&wdtConfig);
+  // The core has already started this watchdog (5 s, panic), so init() would be refused.
+  if (esp_task_wdt_reconfigure(&wdtConfig) != ESP_OK) {
+    esp_task_wdt_init(&wdtConfig);
+  }
   esp_task_wdt_add(NULL);            // NULL = this task = loopTask (setup runs on it)
   log_e("WDT: loop task subscribed, 20 s, print-not-panic (diagnostic build)");
 
