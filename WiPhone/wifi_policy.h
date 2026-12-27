@@ -154,6 +154,7 @@ static inline bool wifiRetryMayBegin(uint32_t now, uint32_t lastJoinMs) {
 enum : uint8_t {
   WIFI_AR_HOLD_GAME    = 0x01,   // GbcApp::startGame() .. ~GbcApp()
   WIFI_AR_HOLD_HOTSPOT = 0x02,   // transportUp()'s softAP .. transportDown() (app_gbc_xfer.cpp)
+  WIFI_AR_HOLD_JOIN    = 0x04,   // connectToWiFi()'s Enterprise setup (Networks.cpp)
 };
 
 struct WifiAutoReconnect {

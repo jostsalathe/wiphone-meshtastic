@@ -766,7 +766,7 @@ bool connectToWiFi(const char* ssid, const char* pwd, const WifiEnterpriseProfil
    * Enterprise setup below: esp_wifi_connect() then fails with ESP_ERR_WIFI_CONN and the join is
    * torn down. Keep the core out until our own connect has been issued. */
   if (enterprise) {
-    WiFi.setAutoReconnect(false);
+    wifiAutoReconnectHold(WIFI_AR_HOLD_JOIN);
   }
   WiFi.disconnect(false);
   if (enterprise) {
@@ -808,7 +808,7 @@ bool connectToWiFi(const char* ssid, const char* pwd, const WifiEnterpriseProfil
   if (enterprise) {
     wifiClearEnterpriseConfig();
     started = wifiStartEnterprise(ssid, pwd, *enterprise);
-    wifiAutoReconnectApply();
+    wifiAutoReconnectRelease(WIFI_AR_HOLD_JOIN);
   } else {
     wifiClearEnterpriseConfig();
     WiFi.begin(ssid, pwd);
