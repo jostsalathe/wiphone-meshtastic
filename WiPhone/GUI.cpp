@@ -1454,6 +1454,7 @@ appEventResult GUI::processEvent(uint32_t now, EventType event) {
       lockChord = lockChordArmed && event == WIPHONE_LOCK_KEY2 &&
                   now - msLockChordArmed <= KEYPAD_LOCK_CHORD_MS;
       lockChordArmed = false;
+      lockSleepPending = false;      // a key press brings back the normal screen timeout
     }
 
     // Process unlocking
@@ -1564,7 +1565,14 @@ appEventResult GUI::processEvent(uint32_t now, EventType event) {
     }
     event = EventType(0);
   } else if (event == SCREEN_SLEEP_EVENT) {
-    if (state.doSleeping()) {
+    const bool lockSleep = lockSleepPending;
+    lockSleepPending = false;
+    if (lockSleep && inCall()) {
+      // A call came in right after locking: keep it visible for the normal timeout
+      if (state.doSleeping()) {
+        state.scheduleEvent(SCREEN_SLEEP_EVENT, now + state.sleepAfterMs);
+      }
+    } else if (lockSleep || state.doSleeping()) {
       // Screen sleep is ON: turn the screen OFF
       log_d("SCREEN OFF @ SCREEN_SLEEP_EVENT");
       lcdLedOnOff(false);
@@ -1834,6 +1842,11 @@ appEventResult GUI::processEvent(uint32_t now, EventType event) {
          * as before. Back to the home screen first, so that is what unlocking returns to. */
         enterApp(GUI_APP_CLOCK);
         state.locked = true;
+        /* The screen goes off soon after, instead of after the normal timeout that this key press
+         * has just scheduled. Also with sleeping set to No: locking by hand means "I am done". */
+        lockSleepPending = true;
+        state.unscheduleEvent(SCREEN_SLEEP_EVENT);
+        state.scheduleEvent(SCREEN_SLEEP_EVENT, now + KEYPAD_LOCK_SLEEP_MS);
         res |= REDRAW_SCREEN | LOCK_UNLOCK;
       } else if (event >= '0' && event <='9' || event == '*' || event == '#') {
         enterApp(GUI_APP_DIALING);
